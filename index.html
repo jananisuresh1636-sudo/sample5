@@ -7,10 +7,13 @@
   <link rel="stylesheet" href="./css/styles.css" />
 </head>
 <body>
-  <div id="app-shell">
+  <div id="app-shell" data-mode="MENU">
     <!-- Top HUD Bar (pinned cleanly above the playfield so no gaps are obscured) -->
     <header id="hud-bar" aria-label="Game Heads-Up Display">
       <div class="hud-group hud-left">
+        <button id="btn-hud-menu" class="hud-btn hud-btn-menu" type="button" title="Exit to Main Menu">
+          Menu
+        </button>
         <div class="hud-badge">
           <span class="hud-label">LEVEL</span>
           <span id="hud-level" class="hud-value">1/2</span>
@@ -53,47 +56,184 @@
       <div id="canvas-frame">
         <canvas id="game-canvas" width="1280" height="720" aria-label="Bridge Racer game canvas"></canvas>
 
-        <!-- Contextual Overlay Layer (Menu / Pause / Level Clear / Win / Lose) -->
+        <!-- Contextual Overlay Layer (Menu / Sub-Panels / Pause / Level Clear / Win / Lose) -->
         <div id="overlay-root" class="overlay-root">
-          <!-- MENU -->
-          <section id="modal-menu" class="modal-card modal-menu" aria-label="Start Menu">
-            <div class="brand-kicker">SINGLE-SCREEN ARCADE RUNNER</div>
-            <h1 class="brand-title">BRIDGE <span>RACER</span></h1>
-            <p class="brand-tagline">Trigger temporary hard-light bridges, cross the gaps, and beat the clock.</p>
+          <!-- Animated diagonal speed-lines shimmer on Menu -->
+          <div id="menu-bg-fx" class="menu-bg-fx" aria-hidden="true"></div>
 
-            <div class="menu-actions">
-              <button id="btn-start" class="btn-primary" type="button">
-                Start Race <kbd>Enter</kbd>
-              </button>
-              <div class="level-select-row">
-                <span class="mini-label">Jump to:</span>
-                <button class="btn-chip" type="button" data-start-level="0">Level 1 · Skyway</button>
-                <button class="btn-chip" type="button" data-start-level="1">Level 2 · Foundry</button>
+          <!-- MAIN MENU HUB -->
+          <section id="modal-menu" class="menu-hub" aria-label="Main Menu">
+            <!-- View: Home -->
+            <div id="menu-view-home" class="modal-card modal-menu menu-panel">
+              <div class="racing-stripe-top" aria-hidden="true"></div>
+              <div class="brand-kicker">SINGLE-SCREEN ARCADE RACER</div>
+              <h1 class="brand-title">BRIDGE <span>RACER</span></h1>
+              <div class="title-underline" aria-hidden="true"></div>
+              <p class="brand-tagline">Trigger temporary hard-light bridges, race across perilous gaps, and beat the clock.</p>
+
+              <div class="menu-best-badge">
+                <span>BEST SCORE</span>
+                <strong id="menu-best-score" class="tabular">0</strong>
+              </div>
+
+              <div class="menu-nav-stack">
+                <button id="btn-start" class="btn-primary btn-hero" type="button">
+                  Play Game <kbd>Enter</kbd>
+                </button>
+                <div class="menu-secondary-grid">
+                  <button id="btn-open-levels" class="btn-menu-tile" type="button">
+                    <span class="tile-accent">01</span>
+                    <span>Level Selection</span>
+                  </button>
+                  <button id="btn-open-instructions" class="btn-menu-tile" type="button">
+                    <span class="tile-accent">02</span>
+                    <span>Instructions</span>
+                  </button>
+                  <button id="btn-open-settings" class="btn-menu-tile" type="button">
+                    <span class="tile-accent">03</span>
+                    <span>Settings</span>
+                  </button>
+                </div>
               </div>
             </div>
 
-            <div class="controls-strip">
-              <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</span>
-              <span><kbd>W</kbd> / <kbd>Space</kbd> Jump</span>
-              <span><kbd>E</kbd> / <kbd>1-4</kbd> / Click Bridge</span>
-              <span><kbd>R</kbd> Restart</span>
-              <span><kbd>P</kbd> Pause</span>
+            <!-- View: Level Selection -->
+            <div id="menu-view-levels" class="modal-card modal-wide menu-panel hidden" aria-label="Level Selection">
+              <div class="modal-kicker">SELECT TRACK</div>
+              <h2 class="modal-title">LEVEL SELECTION</h2>
+              <p class="modal-subtitle">Choose a course to preview it live and race.</p>
+
+              <div class="track-grid">
+                <button class="track-card selected" type="button" data-preview-level="0" id="track-card-0">
+                  <div class="track-badge easy">LEVEL 1 · EASY</div>
+                  <div class="track-name">Skyway Crossing</div>
+                  <div class="track-meta">
+                    <span>3 Bridges</span>
+                    <span>55s Clock</span>
+                    <span>No Drones</span>
+                  </div>
+                  <div class="track-desc">Golden coastal skyline with generous bridge windows and high-value bonus arcs.</div>
+                  <span class="track-cta">PLAY LEVEL 1 →</span>
+                </button>
+
+                <button class="track-card" type="button" data-preview-level="1" id="track-card-1">
+                  <div class="track-badge hard">LEVEL 2 · HARD</div>
+                  <div class="track-name">Overclock Foundry</div>
+                  <div class="track-meta">
+                    <span>4 Bridges</span>
+                    <span>42s Clock</span>
+                    <span>2 Drones</span>
+                  </div>
+                  <div class="track-desc">Amber sunset gauntlet with tighter temporary bridges and patrolling security drones.</div>
+                  <span class="track-cta">PLAY LEVEL 2 →</span>
+                </button>
+              </div>
+
+              <div class="modal-actions">
+                <button id="btn-levels-back" class="btn-secondary" type="button">← Back to Main Menu</button>
+              </div>
+            </div>
+
+            <!-- View: Instructions -->
+            <div id="menu-view-instructions" class="modal-card modal-wide menu-panel hidden" aria-label="Instructions">
+              <div class="modal-kicker">HOW TO RACE</div>
+              <h2 class="modal-title">INSTRUCTIONS</h2>
+
+              <div class="tips-row">
+                <div class="tip-step">
+                  <span class="step-num">1</span>
+                  <strong>Trigger</strong>
+                  <span>Deploy temporary bridges right before each gap.</span>
+                </div>
+                <div class="tip-step">
+                  <span class="step-num">2</span>
+                  <strong>Race Across</strong>
+                  <span>Clear the span before the amber flash turns red.</span>
+                </div>
+                <div class="tip-step">
+                  <span class="step-num">3</span>
+                  <strong>Beat the Clock</strong>
+                  <span>Collect orbs for combos and reach the Finish Gantry.</span>
+                </div>
+              </div>
+
+              <div class="keys-grid">
+                <div class="key-item"><span class="key-cap"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd></span><span>Run Left / Right</span></div>
+                <div class="key-item"><span class="key-cap"><kbd>W</kbd> / <kbd>↑</kbd> / <kbd>Space</kbd></span><span>Jump (Hold higher)</span></div>
+                <div class="key-item"><span class="key-cap"><kbd>E</kbd> / <kbd>Shift</kbd></span><span>Nearest Bridge</span></div>
+                <div class="key-item"><span class="key-cap"><kbd>1</kbd>–<kbd>4</kbd> / Click</span><span>Specific Bridge</span></div>
+                <div class="key-item"><span class="key-cap"><kbd>R</kbd></span><span>Quick Restart</span></div>
+                <div class="key-item"><span class="key-cap"><kbd>P</kbd> / <kbd>Esc</kbd></span><span>Pause / Back</span></div>
+              </div>
+
+              <div class="modal-actions">
+                <button id="btn-inst-play" class="btn-primary" type="button">Play Game</button>
+                <button id="btn-inst-back" class="btn-secondary" type="button">← Back to Main Menu</button>
+              </div>
+            </div>
+
+            <!-- View: Settings -->
+            <div id="menu-view-settings" class="modal-card menu-panel hidden" aria-label="Settings">
+              <div class="modal-kicker">PREFERENCES</div>
+              <h2 class="modal-title">SETTINGS</h2>
+
+              <div class="settings-list">
+                <div class="setting-row">
+                  <div>
+                    <div class="setting-title">Sound Effects (SFX)</div>
+                    <div class="setting-sub">Synthesized jumps, bridge hums &amp; chimes</div>
+                  </div>
+                  <button id="btn-setting-sfx" class="toggle-btn on" type="button" aria-pressed="true">ON</button>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <div class="setting-title">Master Volume</div>
+                    <div class="setting-sub">Adjust audio loudness</div>
+                  </div>
+                  <div class="slider-wrap">
+                    <input id="input-volume" type="range" min="0" max="100" step="5" value="80" aria-label="Master Volume" />
+                    <span id="label-volume" class="slider-val tabular">80%</span>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <div class="setting-title">Screen Shake</div>
+                    <div class="setting-sub">Impact camera shake on collapse &amp; fail</div>
+                  </div>
+                  <button id="btn-setting-shake" class="toggle-btn on" type="button" aria-pressed="true">ON</button>
+                </div>
+
+                <div class="setting-row">
+                  <div>
+                    <div class="setting-title">Best Score Data</div>
+                    <div class="setting-sub">Current saved best: <strong id="setting-best-val" class="tabular">0</strong></div>
+                  </div>
+                  <button id="btn-reset-best" class="btn-danger-outline" type="button">Reset Best</button>
+                </div>
+              </div>
+
+              <div class="modal-actions">
+                <button id="btn-settings-back" class="btn-secondary" type="button">← Back to Main Menu</button>
+              </div>
             </div>
           </section>
 
           <!-- PAUSED -->
-          <section id="modal-pause" class="modal-card hidden" aria-label="Paused">
+          <section id="modal-pause" class="modal-card menu-panel hidden" aria-label="Paused">
+            <div class="modal-kicker">RACE SUSPENDED</div>
             <h2 class="modal-title">PAUSED</h2>
-            <p class="modal-subtitle">Press <kbd>P</kbd> or <kbd>Esc</kbd> to jump back in.</p>
+            <p class="modal-subtitle">Press <kbd>P</kbd> or <kbd>Esc</kbd> to jump back into the race.</p>
             <div class="modal-actions">
-              <button id="btn-resume" class="btn-primary" type="button">Resume</button>
+              <button id="btn-resume" class="btn-primary" type="button">Resume Race</button>
               <button id="btn-pause-restart" class="btn-secondary" type="button">Restart Level <kbd>R</kbd></button>
-              <button id="btn-pause-menu" class="btn-ghost" type="button">Main Menu</button>
+              <button id="btn-pause-menu" class="btn-ghost" type="button">Exit to Main Menu</button>
             </div>
           </section>
 
           <!-- LEVEL CLEAR (Level 1 -> Level 2) -->
-          <section id="modal-level-clear" class="modal-card hidden" aria-label="Level Complete">
+          <section id="modal-level-clear" class="modal-card menu-panel hidden" aria-label="Level Complete">
             <div class="modal-kicker kicker-win">LEVEL 1 CLEAR</div>
             <h2 class="modal-title">SKYWAY CONQUERED</h2>
             <div class="stats-grid">
@@ -115,11 +255,12 @@
                 Level 2: Foundry <kbd>Enter</kbd>
               </button>
               <button id="btn-clear-replay" class="btn-secondary" type="button">Replay Level <kbd>R</kbd></button>
+              <button id="btn-clear-menu" class="btn-ghost" type="button">Exit to Main Menu</button>
             </div>
           </section>
 
           <!-- FINAL WIN -->
-          <section id="modal-win" class="modal-card hidden" aria-label="Victory">
+          <section id="modal-win" class="modal-card menu-panel hidden" aria-label="Victory">
             <div class="modal-kicker kicker-win">
               COURSE COMPLETE
               <span id="win-new-best" class="best-pill hidden">NEW BEST!</span>
@@ -143,12 +284,12 @@
               <button id="btn-play-again" class="btn-primary" type="button">
                 Play Again <kbd>Enter</kbd>
               </button>
-              <button id="btn-win-menu" class="btn-secondary" type="button">Main Menu</button>
+              <button id="btn-win-menu" class="btn-ghost" type="button">Exit to Main Menu</button>
             </div>
           </section>
 
           <!-- LOSE -->
-          <section id="modal-lose" class="modal-card modal-lose hidden" aria-label="Game Over">
+          <section id="modal-lose" class="modal-card modal-lose menu-panel hidden" aria-label="Game Over">
             <div class="modal-kicker kicker-lose">RUN FAILED</div>
             <h2 id="lose-title" class="modal-title">MISSED THE GAP!</h2>
             <p id="lose-hint" class="modal-subtitle">Trigger the temporary bridge right before you leap across.</p>
@@ -166,7 +307,7 @@
               <button id="btn-try-again" class="btn-primary" type="button">
                 Try Again <kbd>R</kbd>
               </button>
-              <button id="btn-lose-menu" class="btn-secondary" type="button">Main Menu</button>
+              <button id="btn-lose-menu" class="btn-ghost" type="button">Exit to Main Menu</button>
             </div>
           </section>
         </div>

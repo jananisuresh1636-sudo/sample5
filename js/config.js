@@ -11,6 +11,8 @@ export const GAME_CONFIG = {
   MODAL_INPUT_LOCKOUT: 0.35,
   STORAGE_KEY_BEST: 'bridge_racer_best_score_v1',
   STORAGE_KEY_MUTE: 'bridge_racer_mute_v1',
+  STORAGE_KEY_VOLUME: 'bridge_racer_volume_v1',
+  STORAGE_KEY_SHAKE: 'bridge_racer_shake_v1',
 };
 
 export const PLAYER_CONFIG = {

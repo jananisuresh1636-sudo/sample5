@@ -32,6 +32,26 @@ let level = loadLevel(0);
 const player = createPlayer(level.spawn);
 let bridgeTriggerBuffer = 0;
 let bufferedBridgeSlot = null;
+let menuDemoTimer = 0.8;
+
+function loadShakePref() {
+  try {
+    return window.localStorage.getItem(GAME_CONFIG.STORAGE_KEY_SHAKE) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function saveShakePref(enabled) {
+  try {
+    window.localStorage.setItem(GAME_CONFIG.STORAGE_KEY_SHAKE, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+let shakeEnabled = loadShakePref();
+renderer.setShakeEnabled(shakeEnabled);
 
 const LOSE_HINTS = {
   'MISSED THE GAP!': 'Trigger the temporary bridge (E / 1-4 / Click) before leaping across.',
@@ -179,6 +199,31 @@ const hud = createHud({
     audio.toggleMute();
     syncHud();
   },
+  onSetVolume: (vol) => {
+    audio.setVolume(vol);
+    syncHud();
+  },
+  onToggleShake: () => {
+    shakeEnabled = !shakeEnabled;
+    saveShakePref(shakeEnabled);
+    renderer.setShakeEnabled(shakeEnabled);
+    syncHud();
+  },
+  onResetBest: () => {
+    state.resetBestScore();
+    syncHud();
+  },
+  onPreviewLevel: (idx) => {
+    if (state.mode !== GAME_STATES.MENU || level.index === idx) return;
+    loadAndResetLevel(idx, (lvl) => {
+      state.timeRemaining = lvl.timeLimit;
+      menuDemoTimer = 0.6;
+    });
+  },
+  onUiClick: () => {
+    audio.unlock();
+    audio.playUiClick();
+  },
   onReturnMenu: returnToMenu,
 });
 
@@ -187,6 +232,8 @@ function syncHud() {
     state,
     level,
     isMuted: audio.isMuted(),
+    volume: audio.getVolume(),
+    shakeEnabled,
   });
 }
 
@@ -213,7 +260,10 @@ function handleGlobalActions() {
   }
 
   if (input.consume('pause')) {
-    if (state.mode === GAME_STATES.PLAYING || state.mode === GAME_STATES.PAUSED) {
+    if (state.mode === GAME_STATES.MENU && hud.getActiveMenuView() !== 'home') {
+      audio.playUiClick();
+      hud.setMenuView('home');
+    } else if (state.mode === GAME_STATES.PLAYING || state.mode === GAME_STATES.PAUSED) {
       togglePause();
     }
   }
@@ -225,7 +275,7 @@ function handleGlobalActions() {
   }
 
   if (input.consume('confirm') && state.modalLockout <= 0) {
-    if (state.mode === GAME_STATES.MENU) {
+    if (state.mode === GAME_STATES.MENU && hud.getActiveMenuView() === 'home') {
       startLevel(0);
     } else if (state.mode === GAME_STATES.LEVEL_CLEAR) {
       nextLevel();
@@ -243,11 +293,20 @@ function update(dt) {
   handleGlobalActions();
 
   if (state.mode === GAME_STATES.MENU) {
-    // Subtle living attract background animations
+    // Living attract-mode background with animated orbs, drones, scarf & demo bridge cycle
     player.animTime += dt;
     player.updateScarf(dt);
     for (const c of level.collectibles) c.update(dt);
     for (const h of level.hazards) h.update(dt);
+    for (const b of level.bridges) b.update(dt);
+    menuDemoTimer -= dt;
+    if (menuDemoTimer <= 0) {
+      const demoBridge = level.bridges[0];
+      if (demoBridge && demoBridge.state === BRIDGE_STATES.INACTIVE) {
+        demoBridge.tryActivate();
+      }
+      menuDemoTimer = 4.6;
+    }
     input.clearFrameActions();
     syncHud();
     return;

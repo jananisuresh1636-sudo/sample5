@@ -15,6 +15,7 @@ export function createRenderer(canvas) {
   const popups = [];
   const MAX_PARTICLES = 160;
   let shakeIntensity = 0;
+  let shakeEnabled = true;
   let ambientTime = 0;
 
   // Drifting stylized clouds
@@ -68,7 +69,13 @@ export function createRenderer(canvas) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  function setShakeEnabled(enabled) {
+    shakeEnabled = Boolean(enabled);
+    if (!shakeEnabled) shakeIntensity = 0;
+  }
+
   function addShake(amount) {
+    if (!shakeEnabled) return;
     shakeIntensity = Math.max(shakeIntensity, amount);
   }
 
@@ -1288,6 +1295,7 @@ export function createRenderer(canvas) {
     resize,
     render,
     addShake,
+    setShakeEnabled,
     spawnParticles,
     spawnPopup,
     clearEffects,

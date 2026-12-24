@@ -2,16 +2,29 @@ import { GAME_CONFIG } from '../config.js';
 
 /**
  * Lightweight procedural Web Audio API sound synthesizer (zero external assets).
+ * Supports persisted mute preference and master volume (0..1).
  */
 export function createAudioEngine() {
   let ctx = null;
   let muted = loadMutePref();
+  let masterVolume = loadVolumePref();
 
   function loadMutePref() {
     try {
       return window.localStorage.getItem(GAME_CONFIG.STORAGE_KEY_MUTE) === '1';
     } catch {
       return false;
+    }
+  }
+
+  function loadVolumePref() {
+    try {
+      const raw = window.localStorage.getItem(GAME_CONFIG.STORAGE_KEY_VOLUME);
+      if (raw === null) return 0.8;
+      const num = Number.parseFloat(raw);
+      return Number.isFinite(num) ? Math.max(0, Math.min(1, num)) : 0.8;
+    } catch {
+      return 0.8;
     }
   }
 
@@ -23,8 +36,16 @@ export function createAudioEngine() {
     }
   }
 
+  function saveVolumePref() {
+    try {
+      window.localStorage.setItem(GAME_CONFIG.STORAGE_KEY_VOLUME, String(masterVolume));
+    } catch {
+      // Ignore storage failures
+    }
+  }
+
   function ensureContext() {
-    if (muted) return null;
+    if (muted || masterVolume <= 0.001) return null;
     if (!ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
@@ -44,6 +65,9 @@ export function createAudioEngine() {
     const audio = ensureContext();
     if (!audio) return;
 
+    const scaledVol = volume * masterVolume;
+    if (scaledVol <= 0.0005) return;
+
     const now = audio.currentTime + delay;
     const osc = audio.createOscillator();
     const gain = audio.createGain();
@@ -54,7 +78,7 @@ export function createAudioEngine() {
     }
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + Math.min(0.015, duration * 0.25));
+    gain.gain.linearRampToValueAtTime(scaledVol, now + Math.min(0.015, duration * 0.25));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
@@ -70,13 +94,32 @@ export function createAudioEngine() {
     isMuted() {
       return muted;
     },
+    getVolume() {
+      return masterVolume;
+    },
+    setVolume(value) {
+      masterVolume = Math.max(0, Math.min(1, Number(value) || 0));
+      saveVolumePref();
+      if (masterVolume > 0 && muted) {
+        muted = false;
+        saveMutePref();
+      }
+      return masterVolume;
+    },
+    setMuted(flag) {
+      muted = Boolean(flag);
+      saveMutePref();
+      if (!muted) this.unlock();
+      return muted;
+    },
     toggleMute() {
       muted = !muted;
       saveMutePref();
-      if (!muted) {
-        this.unlock();
-      }
+      if (!muted) this.unlock();
       return muted;
+    },
+    playUiClick() {
+      playTone({ type: 'triangle', startFreq: 520, endFreq: 740, duration: 0.055, volume: 0.065 });
     },
     playJump() {
       playTone({ type: 'triangle', startFreq: 210, endFreq: 490, duration: 0.13, volume: 0.1 });

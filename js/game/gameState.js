@@ -97,6 +97,12 @@ export function createGameState() {
       }
     },
 
+    resetBestScore() {
+      this.bestScore = 0;
+      this.newBestAchieved = false;
+      saveBestScore(0);
+    },
+
     registerPickup(baseValue) {
       if (this.comboTimer > 0) {
         this.comboCount = Math.min(this.comboCount + 1, 4);
