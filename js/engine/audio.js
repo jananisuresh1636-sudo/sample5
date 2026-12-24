@@ -94,6 +94,9 @@ export function createAudioEngine() {
     playBridgeCollapse() {
       playTone({ type: 'sawtooth', startFreq: 280, endFreq: 65, duration: 0.24, volume: 0.09 });
     },
+    playBridgeBusy() {
+      playTone({ type: 'square', startFreq: 190, endFreq: 135, duration: 0.08, volume: 0.05 });
+    },
     playPickup(comboStep = 0) {
       const boost = Math.min(comboStep, 4) * 90;
       playTone({ type: 'sine', startFreq: 580 + boost, endFreq: 860 + boost, duration: 0.12, volume: 0.09 });

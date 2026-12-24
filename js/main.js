@@ -27,6 +27,8 @@ const state = createGameState();
 
 let level = loadLevel(0);
 const player = createPlayer(level.spawn);
+let bridgeTriggerBuffer = 0;
+let bufferedBridgeSlot = null;
 
 const LOSE_HINTS = {
   'MISSED THE GAP!': 'Trigger the temporary bridge (E / 1-4 / Click) before leaping across.',
@@ -38,6 +40,8 @@ const LOSE_HINTS = {
 function loadAndResetLevel(index, modeFn) {
   level = loadLevel(index);
   player.reset(level.spawn);
+  bridgeTriggerBuffer = 0;
+  bufferedBridgeSlot = null;
   renderer.clearEffects();
   modeFn(level);
   syncHud();
@@ -100,19 +104,28 @@ function triggerLose(reason) {
   syncHud();
 }
 
-function triggerBridge(bridge) {
+function triggerBridge(bridge, playBusyFeedback = false) {
   if (!bridge) return false;
-  if (!bridge.tryActivate()) return false;
+  if (!bridge.tryActivate()) {
+    if (playBusyFeedback && bridge.state === BRIDGE_STATES.COOLDOWN) {
+      audio.playBridgeBusy();
+    }
+    return false;
+  }
 
   audio.playBridgeDeploy();
-  renderer.spawnParticles(bridge.x + bridge.w / 2, bridge.y + bridge.h / 2, 16, {
-    color: COLORS.bridgeActive,
-    speedMin: 40,
-    speedMax: 165,
-    gravity: 140,
-    spread: Math.PI,
-    angleOffset: -Math.PI / 2,
-  });
+  // Emit hard-light deployment sparks along the bridge span
+  for (let i = 0; i < 3; i++) {
+    const px = bridge.x + (bridge.w * (i + 0.5)) / 3;
+    renderer.spawnParticles(px, bridge.y + bridge.h / 2, 6, {
+      color: COLORS.bridgeActive,
+      speedMin: 35,
+      speedMax: 145,
+      gravity: 120,
+      spread: Math.PI,
+      angleOffset: -Math.PI / 2,
+    });
+  }
   return true;
 }
 
@@ -123,24 +136,35 @@ function tryTriggerNearestBridge() {
   // Priority 1: bridge whose trigger zone the player is standing on
   for (const b of level.bridges) {
     if (b.state !== BRIDGE_STATES.INACTIVE) continue;
-    if (rectContainsPoint(b.triggerZone, pCenter.x, feetY, 22)) {
+    if (rectContainsPoint(b.triggerZone, pCenter.x, feetY, 24)) {
       return triggerBridge(b);
     }
   }
 
-  // Priority 2: closest inactive bridge within comfortable trigger range
-  let bestBridge = null;
-  let bestDist = PLAYER_CONFIG.BRIDGE_TRIGGER_RANGE;
+  // Priority 2: closest inactive bridge ahead in the direction the player faces
+  let bestAhead = null;
+  let bestAheadDist = 460;
+  let bestAny = null;
+  let bestAnyDist = Math.max(PLAYER_CONFIG.BRIDGE_TRIGGER_RANGE, 360);
+
   for (const b of level.bridges) {
     if (b.state !== BRIDGE_STATES.INACTIVE) continue;
-    const dist = Math.hypot(pCenter.x - (b.x + b.w / 2), pCenter.y - b.y);
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestBridge = b;
+    const bx = b.x + b.w / 2;
+    const dx = bx - pCenter.x;
+    const dist = Math.hypot(dx, pCenter.y - b.y);
+    const sameLevel = Math.abs(pCenter.y - b.y) < 150;
+
+    if (sameLevel && Math.sign(dx) === player.facing && dist < bestAheadDist) {
+      bestAheadDist = dist;
+      bestAhead = b;
+    }
+    if (dist < bestAnyDist) {
+      bestAnyDist = dist;
+      bestAny = b;
     }
   }
 
-  return triggerBridge(bestBridge);
+  return triggerBridge(bestAhead || bestAny);
 }
 
 const hud = createHud({
@@ -172,7 +196,7 @@ input.bindCanvasClick(canvas, (lx, ly) => {
       rectContainsPoint(b.getClickBounds(), lx, ly, 12) ||
       rectContainsPoint(b.triggerZone, lx, ly, 24)
     ) {
-      triggerBridge(b);
+      triggerBridge(b, true);
       break;
     }
   }
@@ -239,13 +263,43 @@ function update(dt) {
     return;
   }
 
-  // Bridge trigger hotkeys (nearest or direct 1-4)
+  // Bridge trigger hotkeys with short responsiveness buffer (0.18s)
+  if (bridgeTriggerBuffer > 0) {
+    bridgeTriggerBuffer = Math.max(0, bridgeTriggerBuffer - dt);
+  }
   if (input.consume('triggerBridge')) {
-    tryTriggerNearestBridge();
+    if (!tryTriggerNearestBridge()) {
+      bridgeTriggerBuffer = 0.18;
+      bufferedBridgeSlot = null;
+    } else {
+      bridgeTriggerBuffer = 0;
+    }
   }
   for (let i = 0; i < level.bridges.length; i++) {
     if (input.consume(`bridge${i + 1}`)) {
-      triggerBridge(level.bridges[i]);
+      if (!triggerBridge(level.bridges[i], true)) {
+        // Buffer slot activation briefly in case cooldown is just about to finish
+        if (level.bridges[i].state === BRIDGE_STATES.COOLDOWN) {
+          bridgeTriggerBuffer = 0.18;
+          bufferedBridgeSlot = i;
+        }
+      } else {
+        bridgeTriggerBuffer = 0;
+        bufferedBridgeSlot = null;
+      }
+    }
+  }
+  // Retry buffered bridge press smoothly once ready
+  if (bridgeTriggerBuffer > 0) {
+    if (bufferedBridgeSlot !== null) {
+      const target = level.bridges[bufferedBridgeSlot];
+      if (target && target.state === BRIDGE_STATES.INACTIVE) {
+        triggerBridge(target);
+        bridgeTriggerBuffer = 0;
+        bufferedBridgeSlot = null;
+      }
+    } else if (tryTriggerNearestBridge()) {
+      bridgeTriggerBuffer = 0;
     }
   }
 
@@ -258,13 +312,16 @@ function update(dt) {
       audio.playBridgeWarningTick();
     } else if (event === 'collapsed') {
       audio.playBridgeCollapse();
-      renderer.addShake(4.5);
-      renderer.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 18, {
-        color: COLORS.bridgeDanger,
-        speedMin: 40,
-        speedMax: 150,
-        gravity: 500,
-      });
+      renderer.addShake(4.8);
+      for (let i = 0; i < 4; i++) {
+        const px = b.x + (b.w * (i + 0.5)) / 4;
+        renderer.spawnParticles(px, b.y + b.h / 2, 6, {
+          color: COLORS.bridgeDanger,
+          speedMin: 35,
+          speedMax: 155,
+          gravity: 540,
+        });
+      }
       if (prevStandingBridgeId === b.id) {
         player.grounded = false;
         player.lastBridgeDropTimer = PLAYER_CONFIG.BRIDGE_DROP_GRACE;

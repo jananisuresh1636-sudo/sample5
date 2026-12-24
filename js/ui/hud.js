@@ -154,18 +154,44 @@ export function createHud(callbacks) {
       rebuildBridgePills(level.bridges.length);
       cache.bridgeKey = '';
     }
-    const bridgeKey = level.bridges.map((b) => b.state).join('|');
+    const bridgeKey = level.bridges
+      .map((b) => `${b.state}:${Math.round(b.getRemainingRatio() * 20)}`)
+      .join('|');
     if (cache.bridgeKey !== bridgeKey) {
       cache.bridgeKey = bridgeKey;
       level.bridges.forEach((b, i) => {
         const pill = bridgePills[i];
         if (!pill) return;
         let cls = 'bridge-pill ';
-        if (b.state === BRIDGE_STATES.INACTIVE) cls += 'ready';
-        else if (b.state === BRIDGE_STATES.DEPLOYING) cls += 'deploying';
-        else if (b.state === BRIDGE_STATES.ACTIVE) cls += 'active';
-        else if (b.state === BRIDGE_STATES.WARNING) cls += 'warning';
-        else cls += 'cooldown';
+        if (b.state === BRIDGE_STATES.INACTIVE) {
+          cls += 'ready';
+          pill.style.background = '';
+          pill.textContent = String(i + 1);
+          pill.title = `Bridge ${i + 1} Ready [Key ${i + 1}]`;
+        } else if (b.state === BRIDGE_STATES.DEPLOYING) {
+          cls += 'deploying';
+          pill.style.background = '';
+          pill.textContent = String(i + 1);
+          pill.title = `Bridge ${i + 1} Deploying`;
+        } else if (b.state === BRIDGE_STATES.ACTIVE) {
+          cls += 'active';
+          const pct = Math.round(b.getRemainingRatio() * 100);
+          pill.style.background = `linear-gradient(to top, rgba(34,230,214,0.45) ${pct}%, rgba(14,24,45,0.88) ${pct}%)`;
+          pill.textContent = String(Math.max(1, Math.ceil(b.getRemainingSeconds())));
+          pill.title = `Bridge ${i + 1} Active (${b.getRemainingSeconds().toFixed(1)}s)`;
+        } else if (b.state === BRIDGE_STATES.WARNING) {
+          cls += 'warning';
+          const pct = Math.round(b.getRemainingRatio() * 100);
+          pill.style.background = `linear-gradient(to top, rgba(255,186,66,0.5) ${pct}%, rgba(42,20,24,0.9) ${pct}%)`;
+          pill.textContent = String(Math.max(1, Math.ceil(b.getRemainingSeconds())));
+          pill.title = `Bridge ${i + 1} Expiring (${b.getRemainingSeconds().toFixed(1)}s)`;
+        } else {
+          cls += 'cooldown';
+          const pct = Math.round(b.getRemainingRatio() * 100);
+          pill.style.background = `linear-gradient(to top, rgba(255,85,107,0.34) ${pct}%, rgba(14,24,45,0.88) ${pct}%)`;
+          pill.textContent = String(i + 1);
+          pill.title = `Bridge ${i + 1} Recharging (${b.getRemainingSeconds().toFixed(1)}s)`;
+        }
         pill.className = cls;
       });
     }

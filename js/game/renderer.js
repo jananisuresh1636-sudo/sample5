@@ -779,30 +779,36 @@ export function createRenderer(canvas) {
 
       // Gap hologram outline when inactive or cooling down
       if (b.state === BRIDGE_STATES.INACTIVE || b.state === BRIDGE_STATES.COOLDOWN) {
+        const rejectPulse = b.rejectFlash > 0 ? Math.sin(ambientTime * 60) * 3 : 0;
         ctx.save();
         ctx.setLineDash([10, 8]);
-        ctx.lineWidth = 2;
+        ctx.lineWidth = b.rejectFlash > 0 ? 3 : 2;
         ctx.strokeStyle =
-          b.state === BRIDGE_STATES.COOLDOWN
+          b.rejectFlash > 0
+            ? 'rgba(255, 85, 107, 0.95)'
+            : b.state === BRIDGE_STATES.COOLDOWN
             ? 'rgba(255, 110, 130, 0.48)'
             : 'rgba(105, 250, 240, 0.5)';
-        ctx.strokeRect(b.x + 2, b.y + 1, b.w - 4, b.h - 2);
+        ctx.strokeRect(b.x + 2 + rejectPulse, b.y + 1, b.w - 4, b.h - 2);
         ctx.restore();
 
         // Centered gap hint label with dark pill backdrop for contrast against bright sky
         ctx.save();
-        const labelText = b.state === BRIDGE_STATES.COOLDOWN ? 'RECHARGING' : `[${b.keyHint}] BRIDGE`;
+        const labelText =
+          b.state === BRIDGE_STATES.COOLDOWN
+            ? `WAIT ${b.getRemainingSeconds().toFixed(1)}s`
+            : `[${b.keyHint}] BRIDGE`;
         ctx.font = '800 11px ui-monospace, Consolas, monospace';
         const textW = ctx.measureText(labelText).width + 14;
-        ctx.fillStyle = 'rgba(10, 20, 38, 0.68)';
+        ctx.fillStyle = b.rejectFlash > 0 ? 'rgba(95, 22, 38, 0.9)' : 'rgba(10, 20, 38, 0.72)';
         ctx.beginPath();
-        ctx.roundRect(bridgeCenterX - textW / 2, bridgeCenterY - 10, textW, 20, 5);
+        ctx.roundRect(bridgeCenterX - textW / 2 + rejectPulse, bridgeCenterY - 10, textW, 20, 5);
         ctx.fill();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle =
-          b.state === BRIDGE_STATES.COOLDOWN ? 'rgba(255, 165, 178, 0.92)' : 'rgba(180, 255, 248, 0.92)';
-        ctx.fillText(labelText, bridgeCenterX, bridgeCenterY);
+          b.state === BRIDGE_STATES.COOLDOWN ? 'rgba(255, 175, 186, 0.96)' : 'rgba(180, 255, 248, 0.92)';
+        ctx.fillText(labelText, bridgeCenterX + rejectPulse, bridgeCenterY);
         ctx.restore();
 
         if (b.state === BRIDGE_STATES.COOLDOWN) {
@@ -849,6 +855,13 @@ export function createRenderer(canvas) {
       ctx.fillStyle = grad;
       ctx.fillRect(drawX, b.y + dropOffset, spanW, b.h);
 
+      // Bright leading-edge deploy laser beam cap while extending
+      if (b.state === BRIDGE_STATES.DEPLOYING) {
+        const capX = b.deployDir === 1 ? drawX + spanW - 4 : drawX;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(capX, b.y - 4 + dropOffset, 5, b.h + 8);
+      }
+
       ctx.shadowBlur = 0;
 
       // Scrolling directional chevrons
@@ -861,21 +874,37 @@ export function createRenderer(canvas) {
 
       ctx.restore();
 
-      // Remaining duration countdown bar under active/warning bridge
+      // Remaining duration countdown bar + live numeric timer under active/warning bridge
       if (b.state === BRIDGE_STATES.ACTIVE || b.state === BRIDGE_STATES.WARNING) {
         const ratio = b.getRemainingRatio();
         const barW = b.w - 16;
         const barX = b.x + 8;
         const barY = b.y + b.h + 6;
         ctx.fillStyle = 'rgba(8, 16, 32, 0.78)';
-        ctx.fillRect(barX, barY, barW, 5);
+        ctx.fillRect(barX, barY, barW, 6);
         ctx.fillStyle =
           b.state === BRIDGE_STATES.WARNING
             ? ratio < 0.16
               ? COLORS.bridgeDanger
               : COLORS.bridgeWarning
             : COLORS.bridgeActive;
-        ctx.fillRect(barX, barY, barW * ratio, 5);
+        ctx.fillRect(barX, barY, barW * ratio, 6);
+
+        // Numeric seconds pill beneath the bar
+        const secLabel = `${b.getRemainingSeconds().toFixed(1)}s`;
+        ctx.save();
+        ctx.font = '800 11px ui-monospace, Consolas, monospace';
+        const pillW = 42;
+        ctx.fillStyle = 'rgba(8, 16, 32, 0.8)';
+        ctx.beginPath();
+        ctx.roundRect(bridgeCenterX - pillW / 2, barY + 9, pillW, 17, 4);
+        ctx.fill();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle =
+          b.state === BRIDGE_STATES.WARNING ? '#ffd170' : '#a8fff6';
+        ctx.fillText(secLabel, bridgeCenterX, barY + 17.5);
+        ctx.restore();
       }
     }
   }
