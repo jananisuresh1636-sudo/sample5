@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bridge Racer</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div id="app-shell">
+    <!-- Top HUD Bar (pinned cleanly above the playfield so no gaps are obscured) -->
+    <header id="hud-bar" aria-label="Game Heads-Up Display">
+      <div class="hud-group hud-left">
+        <div class="hud-badge">
+          <span class="hud-label">LEVEL</span>
+          <span id="hud-level" class="hud-value">1/2</span>
+          <span id="hud-level-name" class="hud-sub">Skyway Crossing</span>
+        </div>
+        <div class="hud-bridge-pills" id="hud-bridges" aria-label="Temporary Bridge Status"></div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <div class="hud-stat">
+          <span class="hud-label">TIME</span>
+          <span id="hud-timer" class="hud-value tabular">55.0</span>
+        </div>
+        <div class="hud-divider"></div>
+        <div class="hud-stat">
+          <span class="hud-label">SCORE</span>
+          <span id="hud-score" class="hud-value tabular">0</span>
+        </div>
+        <div class="hud-stat hud-best-wrap">
+          <span class="hud-label">BEST</span>
+          <span id="hud-best" class="hud-value hud-muted tabular">0</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <button id="btn-mute" class="hud-btn hud-icon-btn" type="button" title="Toggle Sound [M]" aria-label="Toggle Sound">
+          <span id="mute-icon">SFX</span>
+        </button>
+        <button id="btn-pause" class="hud-btn hud-icon-btn" type="button" title="Pause [P / Esc]" aria-label="Pause Game">
+          <span id="pause-icon">II</span>
+        </button>
+        <button id="btn-restart" class="hud-btn hud-btn-accent" type="button" title="Restart Level [R]">
+          Restart <kbd>R</kbd>
+        </button>
+      </div>
+    </header>
+
+    <!-- Single-screen 16:9 Canvas Stage -->
+    <main id="stage">
+      <div id="canvas-frame">
+        <canvas id="game-canvas" width="1280" height="720" aria-label="Bridge Racer game canvas"></canvas>
+
+        <!-- Contextual Overlay Layer (Menu / Pause / Level Clear / Win / Lose) -->
+        <div id="overlay-root" class="overlay-root">
+          <!-- MENU -->
+          <section id="modal-menu" class="modal-card modal-menu" aria-label="Start Menu">
+            <div class="brand-kicker">SINGLE-SCREEN ARCADE RUNNER</div>
+            <h1 class="brand-title">BRIDGE <span>RACER</span></h1>
+            <p class="brand-tagline">Trigger temporary hard-light bridges, cross the gaps, and beat the clock.</p>
+
+            <div class="menu-actions">
+              <button id="btn-start" class="btn-primary" type="button">
+                Start Race <kbd>Enter</kbd>
+              </button>
+              <div class="level-select-row">
+                <span class="mini-label">Jump to:</span>
+                <button class="btn-chip" type="button" data-start-level="0">Level 1 · Skyway</button>
+                <button class="btn-chip" type="button" data-start-level="1">Level 2 · Foundry</button>
+              </div>
+            </div>
+
+            <div class="controls-strip">
+              <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Move</span>
+              <span><kbd>W</kbd> / <kbd>Space</kbd> Jump</span>
+              <span><kbd>E</kbd> / <kbd>1-4</kbd> / Click Bridge</span>
+              <span><kbd>R</kbd> Restart</span>
+              <span><kbd>P</kbd> Pause</span>
+            </div>
+          </section>
+
+          <!-- PAUSED -->
+          <section id="modal-pause" class="modal-card hidden" aria-label="Paused">
+            <h2 class="modal-title">PAUSED</h2>
+            <p class="modal-subtitle">Press <kbd>P</kbd> or <kbd>Esc</kbd> to jump back in.</p>
+            <div class="modal-actions">
+              <button id="btn-resume" class="btn-primary" type="button">Resume</button>
+              <button id="btn-pause-restart" class="btn-secondary" type="button">Restart Level <kbd>R</kbd></button>
+              <button id="btn-pause-menu" class="btn-ghost" type="button">Main Menu</button>
+            </div>
+          </section>
+
+          <!-- LEVEL CLEAR (Level 1 -> Level 2) -->
+          <section id="modal-level-clear" class="modal-card hidden" aria-label="Level Complete">
+            <div class="modal-kicker kicker-win">LEVEL 1 CLEAR</div>
+            <h2 class="modal-title">SKYWAY CONQUERED</h2>
+            <div class="stats-grid">
+              <div class="stat-box">
+                <span class="stat-label">Time Left</span>
+                <span id="clear-time" class="stat-val tabular">0.0s</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">Time Bonus</span>
+                <span id="clear-bonus" class="stat-val accent tabular">+0</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">Total Score</span>
+                <span id="clear-score" class="stat-val tabular">0</span>
+              </div>
+            </div>
+            <div class="modal-actions">
+              <button id="btn-next-level" class="btn-primary" type="button">
+                Level 2: Foundry <kbd>Enter</kbd>
+              </button>
+              <button id="btn-clear-replay" class="btn-secondary" type="button">Replay Level <kbd>R</kbd></button>
+            </div>
+          </section>
+
+          <!-- FINAL WIN -->
+          <section id="modal-win" class="modal-card hidden" aria-label="Victory">
+            <div class="modal-kicker kicker-win">
+              COURSE COMPLETE
+              <span id="win-new-best" class="best-pill hidden">NEW BEST!</span>
+            </div>
+            <h2 class="modal-title">YOU BEAT BRIDGE RACER!</h2>
+            <div class="stats-grid">
+              <div class="stat-box">
+                <span class="stat-label">Final Score</span>
+                <span id="win-score" class="stat-val accent tabular">0</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">Best Score</span>
+                <span id="win-best" class="stat-val tabular">0</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">Run Time</span>
+                <span id="win-time" class="stat-val tabular">0.0s</span>
+              </div>
+            </div>
+            <div class="modal-actions">
+              <button id="btn-play-again" class="btn-primary" type="button">
+                Play Again <kbd>Enter</kbd>
+              </button>
+              <button id="btn-win-menu" class="btn-secondary" type="button">Main Menu</button>
+            </div>
+          </section>
+
+          <!-- LOSE -->
+          <section id="modal-lose" class="modal-card modal-lose hidden" aria-label="Game Over">
+            <div class="modal-kicker kicker-lose">RUN FAILED</div>
+            <h2 id="lose-title" class="modal-title">MISSED THE GAP!</h2>
+            <p id="lose-hint" class="modal-subtitle">Trigger the temporary bridge right before you leap across.</p>
+            <div class="stats-grid stats-two">
+              <div class="stat-box">
+                <span class="stat-label">Score</span>
+                <span id="lose-score" class="stat-val tabular">0</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">Time Left</span>
+                <span id="lose-time" class="stat-val tabular">0.0s</span>
+              </div>
+            </div>
+            <div class="modal-actions">
+              <button id="btn-try-again" class="btn-primary" type="button">
+                Try Again <kbd>R</kbd>
+              </button>
+              <button id="btn-lose-menu" class="btn-secondary" type="button">Main Menu</button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <!-- Compact bottom control bar -->
+    <footer id="footer-bar">
+      <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Run</span>
+      <span><kbd>W</kbd> / <kbd>↑</kbd> / <kbd>Space</kbd> Jump</span>
+      <span><kbd>E</kbd> / <kbd>Shift</kbd> Nearest Bridge</span>
+      <span><kbd>1</kbd>–<kbd>4</kbd> or Click Bridge Gap</span>
+      <span><kbd>R</kbd> Restart</span>
+    </footer>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,417 @@
+import { COLORS, GAME_CONFIG, GAME_STATES, PLAYER_CONFIG, SCORE_CONFIG } from './config.js';
+import { createGameLoop } from './engine/loop.js';
+import { createInputController } from './engine/input.js';
+import { createAudioEngine } from './engine/audio.js';
+import {
+  aabbOverlap,
+  rectCircleOverlap,
+  rectContainsPoint,
+  resolveWorldCollisions,
+} from './engine/collision.js';
+import { createPlayer } from './entities/player.js';
+import { BRIDGE_STATES } from './entities/bridge.js';
+import { loadLevel } from './levels/levelManager.js';
+import { LEVEL_COUNT } from './levels/levelData.js';
+import { createGameState } from './game/gameState.js';
+import { createRenderer } from './game/renderer.js';
+import { createHud } from './ui/hud.js';
+
+/**
+ * Bridge Racer main bootstrapper and game orchestrator.
+ */
+const canvas = document.getElementById('game-canvas');
+const renderer = createRenderer(canvas);
+const input = createInputController();
+const audio = createAudioEngine();
+const state = createGameState();
+
+let level = loadLevel(0);
+const player = createPlayer(level.spawn);
+
+const LOSE_HINTS = {
+  'MISSED THE GAP!': 'Trigger the temporary bridge (E / 1-4 / Click) before leaping across.',
+  'BRIDGE COLLAPSED!': 'Sprint across before the amber flicker turns red.',
+  'HIT SECURITY DRONE!': 'Time your jump over or sprint beneath patrol drones.',
+  "TIME'S UP!": 'Keep moving and chain bridges smoothly to beat the clock.',
+};
+
+function loadAndResetLevel(index, modeFn) {
+  level = loadLevel(index);
+  player.reset(level.spawn);
+  renderer.clearEffects();
+  modeFn(level);
+  syncHud();
+}
+
+function startLevel(index) {
+  audio.unlock();
+  loadAndResetLevel(index, (lvl) => state.startNewRun(lvl.index, lvl.timeLimit));
+}
+
+function nextLevel() {
+  audio.unlock();
+  const targetIndex = level.index + 1;
+  if (targetIndex < LEVEL_COUNT) {
+    loadAndResetLevel(targetIndex, (lvl) => state.startLevel(lvl.index, lvl.timeLimit, true));
+  } else {
+    startLevel(0);
+  }
+}
+
+function restartLevel() {
+  audio.unlock();
+  if (state.mode === GAME_STATES.WIN) {
+    startLevel(0);
+    return;
+  }
+  loadAndResetLevel(level.index, (lvl) => state.restartCurrentLevel(lvl.timeLimit));
+}
+
+function togglePause() {
+  if (state.mode === GAME_STATES.PLAYING) {
+    state.setMode(GAME_STATES.PAUSED, 0);
+  } else if (state.mode === GAME_STATES.PAUSED) {
+    state.setMode(GAME_STATES.PLAYING, 0);
+  }
+  syncHud();
+}
+
+function returnToMenu() {
+  loadAndResetLevel(0, (lvl) => {
+    state.timeRemaining = lvl.timeLimit;
+    state.setMode(GAME_STATES.MENU, 0);
+  });
+}
+
+function triggerLose(reason) {
+  if (state.mode !== GAME_STATES.PLAYING) return;
+  const center = player.getCenter();
+  state.loseReason = reason;
+  state.loseHint = LOSE_HINTS[reason] || 'Press R to try again.';
+  state.setMode(GAME_STATES.LOSE, GAME_CONFIG.MODAL_INPUT_LOCKOUT);
+  renderer.addShake(11);
+  renderer.spawnParticles(center.x, Math.min(center.y, GAME_CONFIG.LOGICAL_HEIGHT - 12), 26, {
+    color: COLORS.hazard,
+    speedMin: 60,
+    speedMax: 240,
+    sizeMax: 6,
+  });
+  audio.playLose();
+  syncHud();
+}
+
+function triggerBridge(bridge) {
+  if (!bridge) return false;
+  if (!bridge.tryActivate()) return false;
+
+  audio.playBridgeDeploy();
+  renderer.spawnParticles(bridge.x + bridge.w / 2, bridge.y + bridge.h / 2, 16, {
+    color: COLORS.bridgeActive,
+    speedMin: 40,
+    speedMax: 165,
+    gravity: 140,
+    spread: Math.PI,
+    angleOffset: -Math.PI / 2,
+  });
+  return true;
+}
+
+function tryTriggerNearestBridge() {
+  const pCenter = player.getCenter();
+  const feetY = player.y + player.h;
+
+  // Priority 1: bridge whose trigger zone the player is standing on
+  for (const b of level.bridges) {
+    if (b.state !== BRIDGE_STATES.INACTIVE) continue;
+    if (rectContainsPoint(b.triggerZone, pCenter.x, feetY, 22)) {
+      return triggerBridge(b);
+    }
+  }
+
+  // Priority 2: closest inactive bridge within comfortable trigger range
+  let bestBridge = null;
+  let bestDist = PLAYER_CONFIG.BRIDGE_TRIGGER_RANGE;
+  for (const b of level.bridges) {
+    if (b.state !== BRIDGE_STATES.INACTIVE) continue;
+    const dist = Math.hypot(pCenter.x - (b.x + b.w / 2), pCenter.y - b.y);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestBridge = b;
+    }
+  }
+
+  return triggerBridge(bestBridge);
+}
+
+const hud = createHud({
+  onStartLevel: startLevel,
+  onNextLevel: nextLevel,
+  onRestart: restartLevel,
+  onTogglePause: togglePause,
+  onToggleMute: () => {
+    audio.toggleMute();
+    syncHud();
+  },
+  onReturnMenu: returnToMenu,
+});
+
+function syncHud() {
+  hud.update({
+    state,
+    level,
+    isMuted: audio.isMuted(),
+  });
+}
+
+// Canvas click activates clicked bridge gap or trigger pad
+input.bindCanvasClick(canvas, (lx, ly) => {
+  audio.unlock();
+  if (state.mode !== GAME_STATES.PLAYING) return;
+  for (const b of level.bridges) {
+    if (
+      rectContainsPoint(b.getClickBounds(), lx, ly, 12) ||
+      rectContainsPoint(b.triggerZone, lx, ly, 24)
+    ) {
+      triggerBridge(b);
+      break;
+    }
+  }
+});
+
+window.addEventListener('resize', () => renderer.resize());
+
+function handleGlobalActions() {
+  if (input.consume('mute')) {
+    audio.toggleMute();
+  }
+
+  if (input.consume('pause')) {
+    if (state.mode === GAME_STATES.PLAYING || state.mode === GAME_STATES.PAUSED) {
+      togglePause();
+    }
+  }
+
+  if (input.consume('restart')) {
+    if (state.mode !== GAME_STATES.MENU) {
+      restartLevel();
+    }
+  }
+
+  if (input.consume('confirm') && state.modalLockout <= 0) {
+    if (state.mode === GAME_STATES.MENU) {
+      startLevel(0);
+    } else if (state.mode === GAME_STATES.LEVEL_CLEAR) {
+      nextLevel();
+    } else if (state.mode === GAME_STATES.WIN) {
+      startLevel(0);
+    } else if (state.mode === GAME_STATES.LOSE) {
+      restartLevel();
+    }
+  }
+}
+
+function update(dt) {
+  state.tickTimers(dt);
+  renderer.updateEffects(dt);
+  handleGlobalActions();
+
+  if (state.mode === GAME_STATES.MENU) {
+    // Subtle living attract background animations
+    for (const c of level.collectibles) c.update(dt);
+    for (const h of level.hazards) h.update(dt);
+    input.clearFrameActions();
+    syncHud();
+    return;
+  }
+
+  if (state.mode !== GAME_STATES.PLAYING) {
+    input.clearFrameActions();
+    syncHud();
+    return;
+  }
+
+  // Time out check
+  if (state.timeRemaining <= 0) {
+    triggerLose("TIME'S UP!");
+    input.clearFrameActions();
+    return;
+  }
+
+  // Bridge trigger hotkeys (nearest or direct 1-4)
+  if (input.consume('triggerBridge')) {
+    tryTriggerNearestBridge();
+  }
+  for (let i = 0; i < level.bridges.length; i++) {
+    if (input.consume(`bridge${i + 1}`)) {
+      triggerBridge(level.bridges[i]);
+    }
+  }
+
+  // Update bridges and collect active collision surfaces
+  const prevStandingBridgeId = player.standingBridgeId;
+  const activeBridgeRects = [];
+  for (const b of level.bridges) {
+    const event = b.update(dt);
+    if (event === 'warningTick') {
+      audio.playBridgeWarningTick();
+    } else if (event === 'collapsed') {
+      audio.playBridgeCollapse();
+      renderer.addShake(4.5);
+      renderer.spawnParticles(b.x + b.w / 2, b.y + b.h / 2, 18, {
+        color: COLORS.bridgeDanger,
+        speedMin: 40,
+        speedMax: 150,
+        gravity: 500,
+      });
+      if (prevStandingBridgeId === b.id) {
+        player.grounded = false;
+        player.lastBridgeDropTimer = PLAYER_CONFIG.BRIDGE_DROP_GRACE;
+      }
+    }
+
+    const rect = b.getCollisionRect();
+    if (rect) activeBridgeRects.push(rect);
+  }
+
+  // Player physics & movement
+  const moveLeft = input.isHeld('left');
+  const moveRight = input.isHeld('right');
+  const moveDir = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
+  const jumpPressed = input.consume('jump');
+  const jumpHeld = input.isHeld('jump');
+
+  const didJump = player.updatePhysics(dt, { moveDir, jumpPressed, jumpHeld });
+  if (didJump) {
+    audio.playJump();
+    renderer.spawnParticles(player.x + player.w / 2, player.y + player.h, 7, {
+      color: '#bfe8ff',
+      speedMin: 25,
+      speedMax: 90,
+      sizeMax: 3.5,
+      lifeMax: 0.28,
+      gravity: 160,
+      spread: Math.PI * 0.9,
+      angleOffset: -Math.PI / 2,
+    });
+  }
+
+  // Collision resolution against solid platforms, one-way steps, and solid bridges
+  const oneWaySurfaces = [...level.oneWayPlatforms, ...activeBridgeRects];
+  const collision = resolveWorldCollisions(
+    player,
+    level.solidPlatforms,
+    oneWaySurfaces,
+    dt,
+    GAME_CONFIG.LOGICAL_WIDTH
+  );
+  player.standingBridgeId = collision.standingBridgeId;
+
+  if (collision.landed) {
+    player.onLand();
+    audio.playLand();
+    renderer.spawnParticles(player.x + player.w / 2, player.y + player.h, 5, {
+      color: '#b4c9e8',
+      speedMin: 20,
+      speedMax: 75,
+      sizeMax: 3,
+      lifeMax: 0.22,
+      gravity: 120,
+      spread: Math.PI,
+      angleOffset: -Math.PI / 2,
+    });
+  }
+
+  // First-time temporary bridge crossing score bonus
+  if (collision.standingBridgeId !== null) {
+    const bridge = level.bridges.find((b) => b.id === collision.standingBridgeId);
+    if (bridge && !bridge.crossedAwarded) {
+      bridge.crossedAwarded = true;
+      state.addScore(SCORE_CONFIG.FIRST_BRIDGE_CROSS);
+      audio.playBridgeCrossBonus();
+      renderer.spawnPopup(
+        player.x + player.w / 2,
+        player.y - 10,
+        `+${SCORE_CONFIG.FIRST_BRIDGE_CROSS} BRIDGE`,
+        COLORS.bridgeActive
+      );
+    }
+  }
+
+  // Collectibles update & pickup check
+  const pCenter = player.getCenter();
+  for (const c of level.collectibles) {
+    if (c.collected) continue;
+    c.update(dt);
+    if (rectCircleOverlap(player, c.x, c.y, c.radius + 4)) {
+      c.collected = true;
+      const result = state.registerPickup(c.value);
+      audio.playPickup(result.comboStep);
+      renderer.spawnParticles(c.x, c.y, c.bonus ? 14 : 9, {
+        color: c.bonus ? COLORS.coinBonus : COLORS.coin,
+        speedMin: 40,
+        speedMax: 150,
+        gravity: 220,
+      });
+      const label =
+        result.multiplier > 1 ? `+${result.awarded} (${result.multiplier.toFixed(2).replace(/\.00$/, '')}x)` : `+${result.awarded}`;
+      renderer.spawnPopup(c.x, c.y - 12, label, c.bonus ? COLORS.coinBonus : COLORS.coin);
+    }
+  }
+
+  // Patrol hazards update & hit check
+  for (const h of level.hazards) {
+    h.update(dt);
+    if (rectCircleOverlap(player, h.x, h.y, h.radius - 2)) {
+      triggerLose('HIT SECURITY DRONE!');
+      input.clearFrameActions();
+      return;
+    }
+  }
+
+  // Abyss / gap fall check
+  if (player.y > level.killY) {
+    const reason = player.lastBridgeDropTimer > 0 ? 'BRIDGE COLLAPSED!' : 'MISSED THE GAP!';
+    triggerLose(reason);
+    input.clearFrameActions();
+    return;
+  }
+
+  // Finish gate check
+  if (aabbOverlap(player, level.finishGate)) {
+    state.awardTimeBonus();
+    audio.playLevelClear();
+    renderer.spawnParticles(pCenter.x, pCenter.y, 38, {
+      color: '#3ef2a8',
+      speedMin: 70,
+      speedMax: 290,
+      sizeMax: 6,
+      lifeMax: 0.9,
+      gravity: 260,
+    });
+    if (level.index + 1 < LEVEL_COUNT) {
+      state.setMode(GAME_STATES.LEVEL_CLEAR, GAME_CONFIG.MODAL_INPUT_LOCKOUT);
+    } else {
+      state.setMode(GAME_STATES.WIN, GAME_CONFIG.MODAL_INPUT_LOCKOUT);
+    }
+    syncHud();
+    input.clearFrameActions();
+    return;
+  }
+
+  input.clearFrameActions();
+  syncHud();
+}
+
+function render() {
+  renderer.render({ level, player });
+}
+
+const loop = createGameLoop({
+  update,
+  render,
+  fixedDt: GAME_CONFIG.FIXED_DT,
+  maxFrameDt: GAME_CONFIG.MAX_FRAME_DT,
+});
+
+syncHud();
+loop.start();
