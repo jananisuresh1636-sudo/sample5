@@ -217,6 +217,8 @@ function update(dt) {
 
   if (state.mode === GAME_STATES.MENU) {
     // Subtle living attract background animations
+    player.animTime += dt;
+    player.updateScarf(dt);
     for (const c of level.collectibles) c.update(dt);
     for (const h of level.hazards) h.update(dt);
     input.clearFrameActions();
@@ -280,17 +282,41 @@ function update(dt) {
   const jumpPressed = input.consume('jump');
   const jumpHeld = input.isHeld('jump');
 
-  const didJump = player.updatePhysics(dt, { moveDir, jumpPressed, jumpHeld });
-  if (didJump) {
+  const motion = player.updatePhysics(dt, { moveDir, jumpPressed, jumpHeld });
+  if (motion.didJump) {
     audio.playJump();
-    renderer.spawnParticles(player.x + player.w / 2, player.y + player.h, 7, {
+    renderer.spawnParticles(player.x + player.w / 2, player.y + player.h, 8, {
       color: '#bfe8ff',
-      speedMin: 25,
-      speedMax: 90,
-      sizeMax: 3.5,
-      lifeMax: 0.28,
+      speedMin: 30,
+      speedMax: 105,
+      sizeMax: 3.8,
+      lifeMax: 0.3,
       gravity: 160,
       spread: Math.PI * 0.9,
+      angleOffset: -Math.PI / 2,
+    });
+  } else if (motion.skidding && Math.random() < 0.45) {
+    renderer.spawnParticles(player.x + player.w / 2 + player.facing * 8, player.y + player.h - 2, 2, {
+      color: '#ffe3a8',
+      speedMin: 20,
+      speedMax: 70,
+      sizeMin: 1.5,
+      sizeMax: 3,
+      lifeMax: 0.24,
+      gravity: 100,
+      spread: 0.8,
+      angleOffset: player.facing === 1 ? -Math.PI * 0.25 : -Math.PI * 0.75,
+    });
+  } else if (motion.footstep) {
+    renderer.spawnParticles(player.x + player.w / 2 - player.facing * 6, player.y + player.h - 1, 2, {
+      color: 'rgba(220, 232, 250, 0.85)',
+      speedMin: 14,
+      speedMax: 44,
+      sizeMin: 1.5,
+      sizeMax: 2.8,
+      lifeMax: 0.2,
+      gravity: 90,
+      spread: 0.9,
       angleOffset: -Math.PI / 2,
     });
   }
@@ -305,6 +331,7 @@ function update(dt) {
     GAME_CONFIG.LOGICAL_WIDTH
   );
   player.standingBridgeId = collision.standingBridgeId;
+  player.updateScarf(dt);
 
   if (collision.landed) {
     player.onLand();

@@ -46,13 +46,14 @@ export function resolveWorldCollisions(player, solidRects, oneWaySurfaces, dt, w
   // --- Horizontal step ---
   player.x += player.vx * dt;
 
-  // Clamp strictly inside single-screen playfield walls
-  if (player.x < 4) {
-    player.x = 4;
-    player.vx = 0;
-  } else if (player.x + player.w > worldWidth - 4) {
-    player.x = worldWidth - 4 - player.w;
-    player.vx = 0;
+  // Clamp strictly inside single-screen playable walls
+  const wallPad = 8;
+  if (player.x < wallPad) {
+    player.x = wallPad;
+    if (player.vx < 0) player.vx = 0;
+  } else if (player.x + player.w > worldWidth - wallPad) {
+    player.x = worldWidth - wallPad - player.w;
+    if (player.vx > 0) player.vx = 0;
   }
 
   for (const plat of solidRects) {
@@ -73,6 +74,13 @@ export function resolveWorldCollisions(player, solidRects, oneWaySurfaces, dt, w
   // --- Vertical step ---
   player.y += player.vy * dt;
   player.grounded = false;
+
+  // Keep player inside the top boundary of the playable screen
+  const topPad = 8;
+  if (player.y < topPad) {
+    player.y = topPad;
+    if (player.vy < 0) player.vy = 0;
+  }
 
   // Solid platforms resolve floor & ceiling
   for (const plat of solidRects) {

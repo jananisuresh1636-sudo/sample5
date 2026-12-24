@@ -982,12 +982,40 @@ export function createRenderer(canvas) {
   }
 
   function drawPlayer(player) {
+    // High-speed translucent afterimage silhouettes
     for (const t of player.trail) {
       const a = (t.life / t.maxLife) * 0.24;
       ctx.fillStyle = `rgba(255, 118, 72, ${a})`;
       ctx.beginPath();
       ctx.roundRect(t.x - 10, t.y - 16, 20, 32, 6);
       ctx.fill();
+    }
+
+    // Physics-simulated trailing scarf ribbon (world space behind racer)
+    if (player.scarfNodes && player.scarfNodes.length > 1) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      // Dark outline for crisp contrast against bright skies
+      ctx.strokeStyle = 'rgba(20, 28, 48, 0.45)';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      player.scarfNodes.forEach((n, idx) => {
+        if (idx === 0) ctx.moveTo(n.x, n.y);
+        else ctx.lineTo(n.x, n.y);
+      });
+      ctx.stroke();
+
+      // Golden scarf ribbon core
+      ctx.strokeStyle = COLORS.playerScarf;
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      player.scarfNodes.forEach((n, idx) => {
+        if (idx === 0) ctx.moveTo(n.x, n.y);
+        else ctx.lineTo(n.x, n.y);
+      });
+      ctx.stroke();
+      ctx.restore();
     }
 
     const footX = player.x + player.w / 2;
@@ -997,90 +1025,184 @@ export function createRenderer(canvas) {
     ctx.translate(footX, footY);
     ctx.scale(player.facing * player.squashX, player.squashY);
 
-    const lean = player.animState === 'run' ? 0.14 : player.animState === 'jump' ? 0.06 : 0;
-    ctx.rotate(lean);
-
-    const t = player.animTime * 15;
-    const bob =
-      player.animState === 'run'
-        ? Math.abs(Math.sin(t)) * -3
-        : player.animState === 'idle'
-        ? Math.sin(ambientTime * 4) * -1.4
-        : 0;
-
+    // Grounded contact shadow (stays flat beneath boots)
     if (player.grounded) {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+      ctx.fillStyle = 'rgba(8, 16, 32, 0.42)';
       ctx.beginPath();
-      ctx.ellipse(0, 0, 14, 4, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 15, 4, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Trailing energy scarf
-    const scarfWave = Math.sin(ambientTime * 14) * 3;
-    ctx.strokeStyle = COLORS.playerScarf;
-    ctx.lineWidth = 4;
+    // Smooth racing lean angle driven by velocity & skid state
+    ctx.rotate(player.leanAngle);
+
+    const speedRatio = Math.min(1, Math.abs(player.vx) / 315);
+    const t = player.stridePhase;
+    const bob =
+      player.animState === 'run'
+        ? -Math.abs(Math.sin(t)) * (2.5 + speedRatio * 1.5)
+        : player.animState === 'idle'
+        ? Math.sin(ambientTime * 4) * -1.4
+        : player.animState === 'skid'
+        ? 1.5
+        : 0;
+
+    // Sprint wind streaks near heels at top speed
+    if (player.grounded && speedRatio > 0.78 && !player.skidding) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 2; i++) {
+        const sy = -10 - i * 12 + Math.sin(ambientTime * 22 + i) * 2;
+        const sx = -14 - ((ambientTime * 120 + i * 10) % 14);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx - 10, sy);
+        ctx.stroke();
+      }
+    }
+
+    // Jump takeoff boot boost flash
+    if (player.boostFlash > 0.05) {
+      ctx.save();
+      ctx.globalAlpha = player.boostFlash * 0.85;
+      ctx.fillStyle = '#36f7e8';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 11 * player.boostFlash + 3, 14 * player.boostFlash + 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Articulated leg poses (hip -> knee -> boot)
+    function drawLeg(swing, isBack) {
+      const hipX = isBack ? -2 : 2;
+      const hipY = -15 + bob;
+      const kneeX = hipX + swing * 0.55 + (swing > 0 ? 3 : -1);
+      const kneeY = -8 + bob * 0.5 - Math.max(0, swing * 0.2);
+      const ankleX = hipX + swing;
+      const ankleY = player.animState === 'jump' ? -3 : -2;
+
+      ctx.strokeStyle = isBack ? '#992613' : COLORS.playerSuit;
+      ctx.lineWidth = 6.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(hipX, hipY);
+      ctx.lineTo(kneeX, kneeY);
+      ctx.lineTo(ankleX, ankleY);
+      ctx.stroke();
+
+      // Racing boot
+      ctx.fillStyle = isBack ? '#24314a' : '#eef5ff';
+      ctx.strokeStyle = '#142038';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(ankleX - 3, ankleY - 2.5, 9.5, 5.5, 2.5);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    let frontSwing = 0;
+    let backSwing = 0;
+    if (player.animState === 'run') {
+      const amp = 4 + speedRatio * 7.5;
+      frontSwing = Math.sin(t) * amp;
+      backSwing = -Math.sin(t) * amp;
+    } else if (player.animState === 'jump') {
+      frontSwing = 7.5;
+      backSwing = -6;
+    } else if (player.animState === 'fall') {
+      frontSwing = 4;
+      backSwing = -7.5;
+    } else if (player.animState === 'skid') {
+      frontSwing = 9;
+      backSwing = -4;
+    }
+
+    // Back arm (pumps opposite front leg)
+    ctx.strokeStyle = '#b93620';
+    ctx.lineWidth = 4.6;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-4, -27 + bob);
-    ctx.quadraticCurveTo(-14, -25 + scarfWave + bob, -22, -21 - scarfWave * 0.5 + bob);
+    ctx.moveTo(-2, -26 + bob);
+    ctx.lineTo(-2 - frontSwing * 0.72, -17 + bob);
     ctx.stroke();
 
-    // Animated legs
-    let legSwing = 0;
-    if (player.animState === 'run') legSwing = Math.sin(t) * 9;
-    else if (player.animState === 'jump') legSwing = 6;
-    else if (player.animState === 'fall') legSwing = -5;
+    // Back leg then front leg
+    drawLeg(backSwing, true);
+    drawLeg(frontSwing, false);
 
-    ctx.strokeStyle = COLORS.playerSuitDark;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(-2, -14 + bob);
-    ctx.lineTo(-2 - legSwing, -3);
-    ctx.stroke();
-
-    ctx.strokeStyle = COLORS.playerSuit;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(2, -14 + bob);
-    ctx.lineTo(2 + legSwing, -3);
-    ctx.stroke();
-
-    // Torso
+    // Racing suit torso with crisp dark outline
     ctx.fillStyle = COLORS.playerSuit;
-    ctx.beginPath();
-    ctx.roundRect(-9, -30 + bob, 18, 19, 6);
-    ctx.fill();
-
-    // Racing stripe
-    ctx.fillStyle = '#fff5ea';
-    ctx.fillRect(1, -28 + bob, 4, 15);
-
-    // Front arm
-    ctx.strokeStyle = '#ff9677';
-    ctx.lineWidth = 4.5;
-    ctx.beginPath();
-    ctx.moveTo(2, -25 + bob);
-    ctx.lineTo(2 - legSwing * 0.7, -16 + bob);
-    ctx.stroke();
-
-    // Aero helmet with outline for contrast against bright skies
-    ctx.fillStyle = COLORS.playerHelmet;
-    ctx.strokeStyle = 'rgba(14, 28, 52, 0.55)';
+    ctx.strokeStyle = '#18233a';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(-10, -43 + bob, 21, 16, 7);
+    ctx.roundRect(-9.5, -31 + bob, 19, 20, 6);
     ctx.fill();
     ctx.stroke();
 
-    // Glowing cyan visor
+    // White aero chest panel & cyan core dot
+    ctx.fillStyle = '#fff5ea';
+    ctx.fillRect(0.5, -29 + bob, 5, 16);
     ctx.fillStyle = COLORS.playerVisor;
     ctx.beginPath();
-    ctx.roundRect(1, -39 + bob, 9, 7, 3);
+    ctx.arc(3, -22 + bob, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // Helmet racing stripe
+    // Shoulder guard accent
+    ctx.fillStyle = '#1e2c44';
+    ctx.beginPath();
+    ctx.roundRect(-9, -31 + bob, 9, 6, 3);
+    ctx.fill();
+
+    // Front arm & glove
+    ctx.strokeStyle = '#ff8c69';
+    ctx.lineWidth = 4.6;
+    ctx.beginPath();
+    ctx.moveTo(2, -26 + bob);
+    ctx.lineTo(2 + backSwing * 0.75, -17 + bob);
+    ctx.stroke();
+    ctx.fillStyle = '#eef6ff';
+    ctx.beginPath();
+    ctx.arc(2 + backSwing * 0.75, -17 + bob, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Aero racing helmet + fin crest
     ctx.fillStyle = COLORS.playerSuit;
-    ctx.fillRect(-8, -43 + bob, 10, 3);
+    ctx.beginPath();
+    ctx.moveTo(-9, -42 + bob);
+    ctx.lineTo(-13, -46 + bob);
+    ctx.lineTo(-1, -43 + bob);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = COLORS.playerHelmet;
+    ctx.strokeStyle = '#14223a';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(-10.5, -44 + bob, 22, 16.5, 7.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Dark visor bezel + glowing cyan visor
+    ctx.fillStyle = '#0d1b30';
+    ctx.beginPath();
+    ctx.roundRect(0.5, -40 + bob, 10.5, 8.2, 3.5);
+    ctx.fill();
+
+    ctx.fillStyle = COLORS.playerVisor;
+    ctx.beginPath();
+    ctx.roundRect(1.5, -39 + bob, 8.8, 6.2, 2.5);
+    ctx.fill();
+
+    // Subtle specular glint sweeping across visor
+    const glintX = 2.5 + ((ambientTime * 1.4) % 5.5);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.fillRect(glintX, -38.5 + bob, 2, 4.5);
+
+    // Helmet crown racing stripe
+    ctx.fillStyle = COLORS.playerSuit;
+    ctx.fillRect(-7.5, -43.5 + bob, 11, 3);
 
     ctx.restore();
   }
