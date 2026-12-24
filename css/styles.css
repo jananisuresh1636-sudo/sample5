@@ -35,10 +35,11 @@ body {
 #app-shell {
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   padding: 6px 14px 4px;
   gap: 6px;
 }
@@ -271,13 +272,16 @@ kbd {
 
 #canvas-frame {
   position: relative;
-  width: min(100%, 1280px, calc((100vh - var(--hud-height) - var(--footer-height) - 24px) * 16 / 9));
+  width: min(100%, 1280px, calc((100vh - var(--hud-height) - var(--footer-height) - 28px) * 16 / 9));
+  width: min(100%, 1280px, calc((100dvh - var(--hud-height) - var(--footer-height) - 28px) * 16 / 9));
+  max-height: calc(100vh - var(--hud-height) - var(--footer-height) - 28px);
+  max-height: calc(100dvh - var(--hud-height) - var(--footer-height) - 28px);
   aspect-ratio: 16 / 9;
   border-radius: 14px;
   overflow: hidden;
-  border: 1px solid rgba(90, 154, 255, 0.3);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(34, 230, 214, 0.08) inset;
-  background: #091124;
+  border: 1px solid rgba(145, 200, 255, 0.36);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(34, 230, 214, 0.1) inset;
+  background: #0d2144;
 }
 
 #game-canvas {
@@ -565,5 +569,25 @@ kbd {
   }
   .modal-card {
     padding: 20px 22px;
+  }
+}
+
+@media (max-height: 680px) {
+  :root {
+    --hud-height: 48px;
+    --footer-height: 24px;
+  }
+  #hud-bar {
+    padding: 0 10px;
+  }
+  .hud-value {
+    font-size: 16px;
+  }
+  .hud-btn {
+    height: 30px;
+    font-size: 12px;
+  }
+  #footer-bar {
+    font-size: 11px;
   }
 }

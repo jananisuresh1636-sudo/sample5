@@ -1,11 +1,13 @@
-import { COLORS, GAME_CONFIG } from '../config.js';
+import { COLORS, GAME_CONFIG, LEVEL_THEMES } from '../config.js';
 import { BRIDGE_STATES } from '../entities/bridge.js';
 import { rectContainsPoint } from '../engine/collision.js';
 
 /**
  * Layered 2D HTML5 Canvas renderer for Bridge Racer.
- * Handles background atmosphere, platforms, bridges & telegraphing, collectibles,
- * patrol hazards, procedural animated player sprite, particles, popups & shake.
+ * Renders vibrant skies, sun & clouds, distant mountain ridges, suspension
+ * bridge scenery, city skyline, animated river/canyon valley, asphalt racing
+ * roads with rumble curbs & trusses, glowing gaps, grand prix finish gantry,
+ * animated bridges, collectibles, patrol drones, player sprite & VFX.
  */
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
@@ -15,20 +17,48 @@ export function createRenderer(canvas) {
   let shakeIntensity = 0;
   let ambientTime = 0;
 
-  // Deterministic skyline silhouettes (far and near)
-  const farSkyline = [
-    { x: 0, w: 92, h: 175 },
-    { x: 96, w: 68, h: 245 },
-    { x: 170, w: 120, h: 150 },
-    { x: 300, w: 78, h: 290 },
-    { x: 386, w: 112, h: 210 },
-    { x: 506, w: 86, h: 265 },
-    { x: 602, w: 132, h: 170 },
-    { x: 742, w: 72, h: 310 },
-    { x: 822, w: 116, h: 225 },
-    { x: 948, w: 90, h: 255 },
-    { x: 1046, w: 124, h: 185 },
-    { x: 1178, w: 104, h: 270 },
+  // Drifting stylized clouds
+  const clouds = [
+    { x: 110, y: 112, scale: 1.05, speed: 9 },
+    { x: 460, y: 82, scale: 0.85, speed: 6 },
+    { x: 760, y: 140, scale: 1.2, speed: 11 },
+    { x: 1090, y: 98, scale: 0.9, speed: 7 },
+    { x: 290, y: 190, scale: 0.72, speed: 5 },
+  ];
+
+  // Atmospheric drifting light motes
+  const motes = Array.from({ length: 28 }, (_, i) => ({
+    x: (i * 97) % GAME_CONFIG.LOGICAL_WIDTH,
+    y: 40 + ((i * 53) % 520),
+    r: 1 + (i % 3) * 0.7,
+    speedX: 8 + (i % 4) * 5,
+    phase: i * 0.9,
+  }));
+
+  // Deterministic city / refinery skyline silhouettes
+  const skyline = [
+    { x: 0, w: 88, h: 165, spire: false },
+    { x: 82, w: 58, h: 235, spire: true },
+    { x: 138, w: 96, h: 145, spire: false },
+    { x: 238, w: 72, h: 210, spire: false },
+    { x: 316, w: 66, h: 280, spire: true },
+    { x: 380, w: 112, h: 195, spire: false },
+    { x: 498, w: 84, h: 255, spire: false },
+    { x: 588, w: 120, h: 160, spire: false },
+    { x: 716, w: 68, h: 300, spire: true },
+    { x: 788, w: 108, h: 218, spire: false },
+    { x: 904, w: 82, h: 248, spire: false },
+    { x: 992, w: 116, h: 175, spire: false },
+    { x: 1114, w: 74, h: 268, spire: true },
+    { x: 1192, w: 92, h: 190, spire: false },
+  ];
+
+  // Subtle decorative birds gliding across the sky in Level 1
+  const birds = [
+    { x: 210, y: 155, speed: 22, phase: 0.2 },
+    { x: 234, y: 142, speed: 22, phase: 1.1 },
+    { x: 640, y: 122, speed: 18, phase: 2.3 },
+    { x: 662, y: 132, speed: 18, phase: 3.1 },
   ];
 
   function resize() {
@@ -120,163 +150,490 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawBackground(levelIndex) {
+  function drawCloud(x, y, scale, topColor, shadeColor) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    // Underside shadow
+    ctx.fillStyle = shadeColor;
+    ctx.beginPath();
+    ctx.roundRect(-54, -4, 108, 22, 11);
+    ctx.fill();
+
+    // Fluffy cloud puffs
+    ctx.fillStyle = topColor;
+    ctx.beginPath();
+    ctx.arc(-28, 0, 18, 0, Math.PI * 2);
+    ctx.arc(0, -10, 26, 0, Math.PI * 2);
+    ctx.arc(28, -2, 20, 0, Math.PI * 2);
+    ctx.arc(44, 6, 13, 0, Math.PI * 2);
+    ctx.arc(-44, 6, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawMountainRidge(points, fillStyle, strokeStyle) {
+    const H = GAME_CONFIG.LOGICAL_HEIGHT;
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    for (const [mx, my] of points) {
+      ctx.lineTo(mx, my);
+    }
+    ctx.lineTo(GAME_CONFIG.LOGICAL_WIDTH, H);
+    ctx.closePath();
+    ctx.fillStyle = fillStyle;
+    ctx.fill();
+
+    if (strokeStyle) {
+      ctx.beginPath();
+      points.forEach(([mx, my], i) => {
+        if (i === 0) ctx.moveTo(mx, my);
+        else ctx.lineTo(mx, my);
+      });
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  function drawSuspensionBackdrop(levelIndex) {
+    const H = GAME_CONFIG.LOGICAL_HEIGHT;
+    const color = levelIndex === 1 ? 'rgba(62, 34, 68, 0.55)' : 'rgba(26, 56, 94, 0.45)';
+    const cableColor = levelIndex === 1 ? 'rgba(255, 168, 112, 0.22)' : 'rgba(205, 240, 255, 0.2)';
+
+    const towerA = 250;
+    const towerB = 1030;
+    const towerTop = 275;
+    const deckY = 472;
+
+    ctx.save();
+    // Main suspension cables
+    ctx.strokeStyle = cableColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, deckY);
+    ctx.quadraticCurveTo(130, towerTop + 175, towerA, towerTop);
+    ctx.quadraticCurveTo(640, deckY + 28, towerB, towerTop);
+    ctx.quadraticCurveTo(1150, towerTop + 175, 1280, deckY);
+    ctx.stroke();
+
+    // Vertical hanger cables
+    ctx.lineWidth = 1;
+    for (let x = 280; x < 1010; x += 34) {
+      const t = (x - towerA) / (towerB - towerA);
+      // Match quadratic curve roughly
+      const cableY = towerTop + 4 * t * (1 - t) * (deckY - towerTop - 16);
+      ctx.beginPath();
+      ctx.moveTo(x, cableY);
+      ctx.lineTo(x, deckY);
+      ctx.stroke();
+    }
+
+    // Distant towers
+    ctx.fillStyle = color;
+    for (const tx of [towerA, towerB]) {
+      ctx.fillRect(tx - 10, towerTop, 8, H - towerTop - 60);
+      ctx.fillRect(tx + 10, towerTop, 8, H - towerTop - 60);
+      ctx.fillRect(tx - 10, towerTop + 16, 28, 7);
+      ctx.fillRect(tx - 10, towerTop + 86, 28, 7);
+      ctx.fillRect(tx - 12, towerTop + 166, 32, 8);
+    }
+    ctx.restore();
+  }
+
+  function drawSkyAndScenery(levelIndex) {
     const W = GAME_CONFIG.LOGICAL_WIDTH;
     const H = GAME_CONFIG.LOGICAL_HEIGHT;
+    const theme = LEVEL_THEMES[levelIndex] || LEVEL_THEMES[0];
 
+    // Multi-stop sky gradient
     const skyGrad = ctx.createLinearGradient(0, 0, 0, H);
-    if (levelIndex === 1) {
-      // Warmer industrial dusk for Level 2 (Foundry)
-      skyGrad.addColorStop(0, '#140f26');
-      skyGrad.addColorStop(0.55, '#1f1c3d');
-      skyGrad.addColorStop(1, '#2b1e39');
-    } else {
-      // Cool twilight skyline for Level 1 (Skyway)
-      skyGrad.addColorStop(0, COLORS.skyTop);
-      skyGrad.addColorStop(0.55, COLORS.skyMid);
-      skyGrad.addColorStop(1, COLORS.skyBottom);
+    for (const [stop, col] of theme.skyStops) {
+      skyGrad.addColorStop(stop, col);
     }
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // Distant radial glow
-    const glow = ctx.createRadialGradient(W * 0.5, 190, 40, W * 0.5, 220, 560);
-    glow.addColorStop(0, levelIndex === 1 ? 'rgba(255, 130, 82, 0.14)' : 'rgba(34, 230, 214, 0.12)');
-    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, W, H);
+    // Subtle upper-sky star twinkles
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    for (let i = 0; i < 20; i++) {
+      const sx = ((i * 173) % W) + 12;
+      const sy = 16 + ((i * 47) % 130);
+      const tw = 0.4 + 0.6 * Math.sin(ambientTime * 2.2 + i * 1.7);
+      ctx.globalAlpha = tw * 0.65;
+      ctx.beginPath();
+      ctx.arc(sx, sy, (i % 2) + 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
 
-    // Faint architectural grid
-    ctx.strokeStyle = COLORS.gridLine;
-    ctx.lineWidth = 1;
+    // Radiant sun + soft atmospheric glow
+    const sun = theme.sun;
+    const sunHalo = ctx.createRadialGradient(sun.x, sun.y, sun.r * 0.4, sun.x, sun.y, sun.r * 4.2);
+    sunHalo.addColorStop(0, sun.halo);
+    sunHalo.addColorStop(1, 'rgba(255, 210, 140, 0)');
+    ctx.fillStyle = sunHalo;
     ctx.beginPath();
-    for (let x = 0; x <= W; x += 64) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, H);
-    }
-    for (let y = 0; y <= H; y += 64) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y);
-    }
+    ctx.arc(sun.x, sun.y, sun.r * 4.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = sun.core;
+    ctx.beginPath();
+    ctx.arc(sun.x, sun.y, sun.r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle sun ring highlight
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(sun.x, sun.y, sun.r + 10 + Math.sin(ambientTime * 1.5) * 3, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Skyline silhouettes
-    ctx.fillStyle = levelIndex === 1 ? '#121024' : COLORS.skylineFar;
-    for (const b of farSkyline) {
-      ctx.fillRect(b.x, H - b.h - 45, b.w, b.h + 45);
-      // Tiny window dots
-      ctx.fillStyle = levelIndex === 1 ? 'rgba(255, 178, 92, 0.12)' : 'rgba(130, 210, 255, 0.1)';
-      for (let wy = H - b.h - 28; wy < H - 110; wy += 24) {
-        for (let wx = b.x + 12; wx < b.x + b.w - 14; wx += 18) {
-          if ((wx + wy) % 3 !== 0) {
+    // Drifting clouds
+    for (const c of clouds) {
+      const cx = ((c.x + ambientTime * c.speed) % (W + 220)) - 110;
+      drawCloud(cx, c.y, c.scale, theme.cloudColor, theme.cloudShade);
+    }
+
+    // Gliding distant birds (Level 1 coastal vibe)
+    if (levelIndex === 0) {
+      ctx.strokeStyle = 'rgba(18, 42, 74, 0.55)';
+      ctx.lineWidth = 1.8;
+      for (const bird of birds) {
+        const bx = ((bird.x + ambientTime * bird.speed) % (W + 80)) - 40;
+        const flap = Math.sin(ambientTime * 6 + bird.phase) * 4;
+        ctx.beginPath();
+        ctx.moveTo(bx - 8, bird.y + flap);
+        ctx.quadraticCurveTo(bx - 3, bird.y - 4, bx, bird.y);
+        ctx.quadraticCurveTo(bx + 3, bird.y - 4, bx + 8, bird.y + flap);
+        ctx.stroke();
+      }
+    }
+
+    // Far & near mountain ridges
+    drawMountainRidge(
+      [
+        [0, 445], [140, 392], [290, 430], [450, 355], [610, 412],
+        [790, 342], [960, 405], [1120, 362], [1280, 418],
+      ],
+      theme.mountainFar,
+      'rgba(255, 232, 200, 0.12)'
+    );
+
+    drawMountainRidge(
+      [
+        [0, 488], [180, 442], [350, 476], [520, 428], [690, 466],
+        [870, 435], [1060, 474], [1280, 448],
+      ],
+      theme.mountainNear,
+      null
+    );
+
+    // Distant suspension bridge silhouette
+    drawSuspensionBackdrop(levelIndex);
+
+    // City / foundry skyline with illuminated windows & blinking roof beacons
+    const waterTopY = 638;
+    for (let i = 0; i < skyline.length; i++) {
+      const b = skyline[i];
+      const by = waterTopY - b.h + 26;
+      ctx.fillStyle = theme.cityColor;
+      ctx.fillRect(b.x, by, b.w, b.h + 20);
+
+      // Rooftop rim highlight
+      ctx.fillStyle = levelIndex === 1 ? 'rgba(255, 165, 108, 0.18)' : 'rgba(170, 224, 255, 0.16)';
+      ctx.fillRect(b.x, by, b.w, 2);
+
+      // Antenna spire + blinking beacon
+      if (b.spire) {
+        const ax = b.x + b.w * 0.5;
+        ctx.fillStyle = theme.cityColor;
+        ctx.fillRect(ax - 1.5, by - 26, 3, 26);
+        const blink = 0.4 + 0.6 * Math.sin(ambientTime * 3.5 + i);
+        ctx.fillStyle = theme.beaconColor;
+        ctx.globalAlpha = blink;
+        ctx.beginPath();
+        ctx.arc(ax, by - 28, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
+      // Lit windows
+      ctx.fillStyle = theme.cityWindow;
+      for (let wy = by + 16; wy < waterTopY - 20; wy += 18) {
+        for (let wx = b.x + 10; wx < b.x + b.w - 14; wx += 14) {
+          if ((wx * 3 + wy) % 5 !== 0) {
             ctx.fillRect(wx, wy, 5, 8);
           }
         }
       }
-      ctx.fillStyle = levelIndex === 1 ? '#121024' : COLORS.skylineFar;
     }
 
-    // Bottom abyss energy trench
-    const trenchGrad = ctx.createLinearGradient(0, H - 72, 0, H);
-    trenchGrad.addColorStop(0, 'rgba(255, 65, 98, 0)');
-    trenchGrad.addColorStop(1, 'rgba(255, 65, 98, 0.34)');
-    ctx.fillStyle = trenchGrad;
-    ctx.fillRect(0, H - 72, W, 72);
+    // Horizon mist band separating background scenery from active raceway
+    const mistGrad = ctx.createLinearGradient(0, 440, 0, 645);
+    mistGrad.addColorStop(0, 'rgba(255, 220, 180, 0)');
+    mistGrad.addColorStop(1, theme.ambientGlow);
+    ctx.fillStyle = mistGrad;
+    ctx.fillRect(0, 440, W, 205);
 
-    ctx.strokeStyle = 'rgba(255, 90, 118, 0.65)';
+    // Floating sunlight / ember motes
+    ctx.fillStyle = theme.moteColor;
+    for (const m of motes) {
+      const mx = (m.x + ambientTime * m.speedX) % W;
+      const my = m.y + Math.sin(ambientTime * 1.4 + m.phase) * 10;
+      ctx.globalAlpha = 0.25 + 0.35 * Math.sin(ambientTime * 2 + m.phase);
+      ctx.beginPath();
+      ctx.arc(mx, my, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Animated canyon river / energy valley below all bridge gaps
+    const waterGrad = ctx.createLinearGradient(0, waterTopY, 0, H);
+    waterGrad.addColorStop(0, theme.waterTop);
+    waterGrad.addColorStop(1, theme.waterMid);
+    ctx.fillStyle = waterGrad;
+    ctx.fillRect(0, waterTopY, W, H - waterTopY);
+
+    // Sun shimmer reflection on the water
+    const reflGrad = ctx.createLinearGradient(sun.x - 140, 0, sun.x + 140, 0);
+    reflGrad.addColorStop(0, 'rgba(255, 210, 140, 0)');
+    reflGrad.addColorStop(0.5, levelIndex === 1 ? 'rgba(255, 160, 96, 0.28)' : 'rgba(255, 232, 175, 0.28)');
+    reflGrad.addColorStop(1, 'rgba(255, 210, 140, 0)');
+    ctx.fillStyle = reflGrad;
+    ctx.fillRect(sun.x - 140, waterTopY, 280, H - waterTopY);
+
+    // Animated wave ribbons
+    ctx.strokeStyle = theme.waterFoam;
     ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, H - 4);
-    ctx.lineTo(W, H - 4);
-    ctx.stroke();
+    for (let row = 0; row < 4; row++) {
+      const wy = waterTopY + 12 + row * 19;
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 28) {
+        const yOff = Math.sin(x * 0.018 + ambientTime * (1.8 + row * 0.35) + row * 1.4) * 3.5;
+        if (x === 0) ctx.moveTo(x, wy + yOff);
+        else ctx.lineTo(x, wy + yOff);
+      }
+      ctx.stroke();
+    }
+
+    // Danger glow rim right at the bottom abyss edge
+    const dangerGrad = ctx.createLinearGradient(0, H - 28, 0, H);
+    dangerGrad.addColorStop(0, 'rgba(255, 70, 98, 0)');
+    dangerGrad.addColorStop(1, 'rgba(255, 70, 98, 0.38)');
+    ctx.fillStyle = dangerGrad;
+    ctx.fillRect(0, H - 28, W, 28);
+  }
+
+  function drawCurbStrip(x, y, w, h, colorA, colorB) {
+    const segW = 14;
+    let toggle = true;
+    for (let sx = x; sx < x + w; sx += segW) {
+      const width = Math.min(segW, x + w - sx);
+      ctx.fillStyle = toggle ? colorA : colorB;
+      ctx.fillRect(sx, y, width, h);
+      toggle = !toggle;
+    }
   }
 
   function drawPlatforms(level) {
+    const theme = LEVEL_THEMES[level.index] || LEVEL_THEMES[0];
+
+    // Draw support piers under upper solid decks for realistic structural grounding
     for (const p of level.platforms) {
-      if (p.oneWay) {
-        // Slim floating jump step
-        ctx.fillStyle = COLORS.oneWayBody;
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-
-        ctx.fillStyle = COLORS.oneWayTop;
-        ctx.fillRect(p.x, p.y, p.w, 5);
-
-        ctx.strokeStyle = 'rgba(110, 210, 255, 0.4)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
-
-        // Directional chevron dashes
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-        for (let dx = p.x + 14; dx < p.x + p.w - 18; dx += 26) {
-          ctx.fillRect(dx, p.y + 10, 10, 3);
-        }
-      } else {
-        // Solid industrial deck
-        const grad = ctx.createLinearGradient(0, p.y, 0, p.y + p.h);
-        grad.addColorStop(0, COLORS.platformBody);
-        grad.addColorStop(1, COLORS.platformDark);
-        ctx.fillStyle = grad;
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-
-        // Bevel top surface
-        ctx.fillStyle = COLORS.platformTop;
-        ctx.fillRect(p.x, p.y, p.w, 10);
-        ctx.fillStyle = COLORS.platformTrim;
-        ctx.fillRect(p.x, p.y, p.w, 3);
-
-        // Subtle panel seams
-        ctx.strokeStyle = 'rgba(155, 198, 255, 0.12)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let sx = p.x + 48; sx < p.x + p.w - 10; sx += 48) {
-          ctx.moveTo(sx, p.y + 10);
-          ctx.lineTo(sx, p.y + Math.min(p.h, 48));
-        }
-        ctx.stroke();
-
-        // Outer stroke
-        ctx.strokeStyle = 'rgba(130, 182, 255, 0.25)';
-        ctx.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
-
-        // Optional START / FINISH stencil label
-        if (p.label) {
-          ctx.save();
-          ctx.font = '800 11px "Segoe UI", system-ui, sans-serif';
-          ctx.fillStyle = p.label === 'FINISH' ? 'rgba(62, 242, 168, 0.65)' : 'rgba(130, 200, 255, 0.55)';
-          ctx.fillText(p.label, p.x + 14, p.y + 24);
-          ctx.restore();
+      if (!p.oneWay && p.y < 420) {
+        const colPositions = [p.x + 28, p.x + p.w - 28];
+        if (p.w > 340) colPositions.push(p.x + p.w * 0.5);
+        for (const cx of colPositions) {
+          ctx.fillStyle = 'rgba(14, 24, 42, 0.52)';
+          ctx.fillRect(cx - 10, p.y + p.h, 20, GAME_CONFIG.LOGICAL_HEIGHT - (p.y + p.h));
+          ctx.fillStyle = 'rgba(140, 185, 245, 0.14)';
+          ctx.fillRect(cx - 10, p.y + p.h, 3, GAME_CONFIG.LOGICAL_HEIGHT - (p.y + p.h));
         }
       }
     }
+
+    for (const p of level.platforms) {
+      if (p.oneWay) {
+        // Angled underside brackets for sky-ramp feel
+        ctx.fillStyle = 'rgba(10, 20, 38, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(p.x + 12, p.y + p.h);
+        ctx.lineTo(p.x + 26, p.y + p.h + 10);
+        ctx.lineTo(p.x + p.w - 26, p.y + p.h + 10);
+        ctx.lineTo(p.x + p.w - 12, p.y + p.h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Main steel catwalk body
+        ctx.fillStyle = theme.oneWayBody;
+        ctx.beginPath();
+        ctx.roundRect(p.x, p.y, p.w, p.h, 4);
+        ctx.fill();
+
+        // Glowing top deck edge
+        ctx.fillStyle = theme.oneWayTop;
+        ctx.fillRect(p.x + 2, p.y, p.w - 4, 5);
+
+        // Subtle racing dashed stripe & upward arrow hint
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+        for (let dx = p.x + 16; dx < p.x + p.w - 18; dx += 24) {
+          ctx.fillRect(dx, p.y + 10, 12, 3);
+        }
+
+        // Up-arrow glyph at center
+        ctx.save();
+        ctx.fillStyle = theme.oneWayTop;
+        ctx.globalAlpha = 0.72;
+        const ax = p.x + p.w / 2;
+        ctx.beginPath();
+        ctx.moveTo(ax, p.y - 8);
+        ctx.lineTo(ax - 5, p.y - 2);
+        ctx.lineTo(ax + 5, p.y - 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else {
+        // Concrete/steel base girder structure
+        const bodyGrad = ctx.createLinearGradient(0, p.y + 18, 0, p.y + p.h);
+        bodyGrad.addColorStop(0, theme.deckBody);
+        bodyGrad.addColorStop(1, theme.deckDark);
+        ctx.fillStyle = bodyGrad;
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+
+        // Subtle diagonal truss cross-bracing on tall foundation decks
+        if (p.h >= 80) {
+          ctx.strokeStyle = 'rgba(130, 175, 235, 0.1)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          for (let tx = p.x; tx < p.x + p.w - 20; tx += 52) {
+            const tw = Math.min(52, p.x + p.w - tx);
+            ctx.moveTo(tx, p.y + 24);
+            ctx.lineTo(tx + tw, p.y + 84);
+            ctx.moveTo(tx + tw, p.y + 24);
+            ctx.lineTo(tx, p.y + 84);
+          }
+          ctx.stroke();
+
+          // Horizontal steel girder beam
+          ctx.fillStyle = 'rgba(90, 130, 190, 0.14)';
+          ctx.fillRect(p.x, p.y + 22, p.w, 6);
+          ctx.fillRect(p.x, p.y + 82, p.w, 5);
+        } else {
+          // Thin upper deck steel belly trim
+          ctx.fillStyle = 'rgba(155, 200, 255, 0.16)';
+          ctx.fillRect(p.x, p.y + p.h - 4, p.w, 4);
+        }
+
+        // Asphalt top road deck
+        ctx.fillStyle = theme.roadTop;
+        ctx.fillRect(p.x, p.y, p.w, 16);
+
+        // Subtle road shoulder highlight
+        ctx.fillStyle = theme.roadEdge;
+        ctx.fillRect(p.x, p.y, p.w, 3);
+
+        // Painted racing center dashed lane line
+        ctx.fillStyle = theme.stripe;
+        for (let sx = p.x + 18; sx < p.x + p.w - 22; sx += 36) {
+          ctx.fillRect(sx, p.y + 7, 18, 3);
+        }
+
+        // Red-white (or amber-black) racing rumble curbs along the front edge
+        drawCurbStrip(p.x, p.y + 15, p.w, 5, theme.curbA, theme.curbB);
+
+        // Clean border & corner rivets
+        ctx.strokeStyle = 'rgba(165, 210, 255, 0.24)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
+
+        // START grid markings and flag pole
+        if (p.label === 'START') {
+          drawStartBanner(p.x + 16, p.y);
+          // Starting grid box on road
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(p.x + 32, p.y + 2, 46, 12);
+        }
+
+        // FINISH painted checkered line flush on the road deck
+        if (p.label === 'FINISH') {
+          const gate = level.finishGate;
+          const cell = 6;
+          for (let r = 0; r < 2; r++) {
+            for (let c = 0; c < Math.ceil(gate.w / cell); c++) {
+              ctx.fillStyle = (r + c) % 2 === 0 ? '#ffffff' : '#101b2e';
+              ctx.fillRect(gate.x + c * cell, p.y + 1 + r * cell, cell, cell);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function drawStartBanner(x, roadY) {
+    ctx.save();
+    // Pole
+    ctx.fillStyle = '#31496e';
+    ctx.fillRect(x, roadY - 76, 5, 76);
+    ctx.fillStyle = '#22e6d6';
+    ctx.beginPath();
+    ctx.arc(x + 2.5, roadY - 78, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Fluttering racing pennant
+    const wave = Math.sin(ambientTime * 5) * 3;
+    ctx.fillStyle = '#22e6d6';
+    ctx.beginPath();
+    ctx.moveTo(x + 5, roadY - 74);
+    ctx.lineTo(x + 54, roadY - 68 + wave);
+    ctx.lineTo(x + 44, roadY - 58 + wave * 0.6);
+    ctx.lineTo(x + 54, roadY - 48 + wave * 0.4);
+    ctx.lineTo(x + 5, roadY - 46);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.font = '900 10px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#072229';
+    ctx.fillText('START', x + 9, roadY - 56 + wave * 0.3);
+    ctx.restore();
   }
 
   function drawFinishGate(gate) {
     const pulse = 0.5 + 0.5 * Math.sin(ambientTime * 5);
 
-    // Outer glow aura
+    // Outer celebratory glow aura
     const aura = ctx.createRadialGradient(
       gate.x + gate.w / 2,
       gate.y + gate.h / 2,
-      10,
+      12,
       gate.x + gate.w / 2,
       gate.y + gate.h / 2,
-      68
+      86
     );
     aura.addColorStop(0, `rgba(62, 242, 168, ${0.32 + pulse * 0.16})`);
     aura.addColorStop(1, 'rgba(62, 242, 168, 0)');
     ctx.fillStyle = aura;
-    ctx.fillRect(gate.x - 40, gate.y - 30, gate.w + 80, gate.h + 50);
+    ctx.fillRect(gate.x - 56, gate.y - 42, gate.w + 112, gate.h + 62);
 
-    // Side pillars
-    ctx.fillStyle = '#25395a';
-    ctx.fillRect(gate.x, gate.y, 10, gate.h);
-    ctx.fillRect(gate.x + gate.w - 10, gate.y, 10, gate.h);
+    // Gantry steel pillars
+    ctx.fillStyle = '#1b2b46';
+    ctx.fillRect(gate.x - 2, gate.y - 12, 12, gate.h + 12);
+    ctx.fillRect(gate.x + gate.w - 10, gate.y - 12, 12, gate.h + 12);
 
-    // Arch header
-    ctx.fillStyle = '#3ef2a8';
-    ctx.fillRect(gate.x - 4, gate.y - 8, gate.w + 8, 12);
+    // Chasing beacon bulbs on pillars
+    for (let i = 0; i < 4; i++) {
+      const lit = Math.floor(ambientTime * 8 + i) % 4 === 0;
+      ctx.fillStyle = lit ? '#45ffc0' : '#1b574d';
+      ctx.beginPath();
+      ctx.arc(gate.x + 4, gate.y + 16 + i * 20, 3, 0, Math.PI * 2);
+      ctx.arc(gate.x + gate.w - 4, gate.y + 16 + i * 20, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Checkered inner banner
+    // Checkered inner finish curtain
     const cell = 10;
     const innerX = gate.x + 10;
     const innerY = gate.y + 4;
@@ -284,17 +641,44 @@ export function createRenderer(canvas) {
     const rows = Math.floor((gate.h - 4) / cell);
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
-        ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(245, 251, 255, 0.85)' : 'rgba(18, 32, 56, 0.6)';
+        ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(255, 255, 255, 0.92)' : 'rgba(14, 24, 42, 0.72)';
         ctx.fillRect(innerX + c * cell, innerY + r * cell, cell, cell);
       }
     }
 
-    // Small flag label
+    // Overhead Grand Prix marquee sign
     ctx.save();
-    ctx.font = '800 10px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = '#13223b';
+    ctx.strokeStyle = '#42f5ad';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(gate.x - 16, gate.y - 30, gate.w + 32, 26, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = '900 13px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#dfffee';
-    ctx.fillText('FINISH', gate.x + gate.w / 2, gate.y - 14);
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#e8fff5';
+    ctx.fillText('FINISH', gate.x + gate.w / 2, gate.y - 17);
+
+    // Side pennant flags fluttering from gantry
+    const wave = Math.sin(ambientTime * 6) * 3;
+    ctx.fillStyle = '#ff5c5c';
+    ctx.beginPath();
+    ctx.moveTo(gate.x + gate.w + 16, gate.y - 26);
+    ctx.lineTo(gate.x + gate.w + 42, gate.y - 20 + wave);
+    ctx.lineTo(gate.x + gate.w + 16, gate.y - 10);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#ffda59';
+    ctx.beginPath();
+    ctx.moveTo(gate.x - 16, gate.y - 26);
+    ctx.lineTo(gate.x - 42, gate.y - 20 - wave);
+    ctx.lineTo(gate.x - 16, gate.y - 10);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   }
 
@@ -309,11 +693,20 @@ export function createRenderer(canvas) {
       const bridgeCenterY = b.y + b.h / 2;
       const playerOnPad = rectContainsPoint(tz, pCenter.x, player.y + player.h, 16);
 
+      // Subtle vertical canyon shade framing each open gap
+      if (b.state === BRIDGE_STATES.INACTIVE || b.state === BRIDGE_STATES.COOLDOWN) {
+        const gapShade = ctx.createLinearGradient(0, b.y, 0, b.y + 90);
+        gapShade.addColorStop(0, 'rgba(0, 0, 0, 0.24)');
+        gapShade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = gapShade;
+        ctx.fillRect(b.x, b.y, b.w, 90);
+      }
+
       // Tether line from trigger pad to bridge anchor
       const tetherAlpha =
         playerOnPad || b.state === BRIDGE_STATES.ACTIVE || b.state === BRIDGE_STATES.WARNING
-          ? 0.72
-          : 0.24;
+          ? 0.8
+          : 0.3;
       ctx.save();
       ctx.setLineDash([6, 6]);
       ctx.lineWidth = playerOnPad ? 2.5 : 1.5;
@@ -340,36 +733,36 @@ export function createRenderer(canvas) {
           ? COLORS.bridgeDanger
           : COLORS.bridgeActive;
 
-      ctx.fillStyle = '#25395b';
-      ctx.fillRect(b.x - 4, b.y - 4, 8, b.h + 12);
-      ctx.fillRect(b.x + b.w - 4, b.y - 4, 8, b.h + 12);
+      ctx.fillStyle = '#20314f';
+      ctx.fillRect(b.x - 5, b.y - 6, 10, b.h + 16);
+      ctx.fillRect(b.x + b.w - 5, b.y - 6, 10, b.h + 16);
       ctx.fillStyle = pylonColor;
-      ctx.fillRect(b.x - 2, b.y - 2, 4, 10);
-      ctx.fillRect(b.x + b.w - 2, b.y - 2, 4, 10);
+      ctx.fillRect(b.x - 3, b.y - 4, 6, 10);
+      ctx.fillRect(b.x + b.w - 3, b.y - 4, 6, 10);
 
       // Trigger pad on platform
       const padReady = b.state === BRIDGE_STATES.INACTIVE;
       ctx.fillStyle = padReady
         ? playerOnPad
           ? '#2ef5e4'
-          : 'rgba(34, 230, 214, 0.72)'
+          : 'rgba(34, 230, 214, 0.82)'
         : b.state === BRIDGE_STATES.COOLDOWN
-        ? 'rgba(255, 85, 107, 0.5)'
-        : 'rgba(255, 186, 66, 0.65)';
+        ? 'rgba(255, 85, 107, 0.6)'
+        : 'rgba(255, 186, 66, 0.75)';
       ctx.fillRect(tz.x, tz.y + 6, tz.w, 8);
 
       // Floating key hint badge above pad
       ctx.save();
-      const badgeY = tz.y - 16 + (playerOnPad ? Math.sin(ambientTime * 9) * 2.5 : 0);
+      const badgeY = tz.y - 18 + (playerOnPad ? Math.sin(ambientTime * 9) * 2.5 : 0);
       ctx.fillStyle = padReady
         ? playerOnPad
           ? 'rgba(34, 230, 214, 0.96)'
-          : 'rgba(13, 28, 52, 0.88)'
-        : 'rgba(22, 24, 38, 0.85)';
-      ctx.strokeStyle = padReady ? COLORS.bridgeActive : 'rgba(255, 120, 140, 0.55)';
+          : 'rgba(13, 28, 52, 0.9)'
+        : 'rgba(22, 24, 38, 0.88)';
+      ctx.strokeStyle = padReady ? COLORS.bridgeActive : 'rgba(255, 120, 140, 0.65)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(tzCenterX - 23, badgeY - 12, 46, 20, 5);
+      ctx.roundRect(tzCenterX - 24, badgeY - 12, 48, 21, 5);
       ctx.fill();
       ctx.stroke();
 
@@ -377,44 +770,52 @@ export function createRenderer(canvas) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = padReady && playerOnPad ? '#072228' : '#e6f6ff';
-      ctx.fillText(padReady ? `E / ${b.keyHint}` : b.state === BRIDGE_STATES.COOLDOWN ? 'WAIT' : 'ON', tzCenterX, badgeY - 2);
+      ctx.fillText(
+        padReady ? `E / ${b.keyHint}` : b.state === BRIDGE_STATES.COOLDOWN ? 'WAIT' : 'ON',
+        tzCenterX,
+        badgeY - 1.5
+      );
       ctx.restore();
 
-      // Bridge gap hologram outline when inactive or cooling down
+      // Gap hologram outline when inactive or cooling down
       if (b.state === BRIDGE_STATES.INACTIVE || b.state === BRIDGE_STATES.COOLDOWN) {
         ctx.save();
         ctx.setLineDash([10, 8]);
         ctx.lineWidth = 2;
         ctx.strokeStyle =
-          b.state === BRIDGE_STATES.COOLDOWN ? 'rgba(255, 100, 125, 0.3)' : COLORS.bridgeGhost;
+          b.state === BRIDGE_STATES.COOLDOWN
+            ? 'rgba(255, 110, 130, 0.48)'
+            : 'rgba(105, 250, 240, 0.5)';
         ctx.strokeRect(b.x + 2, b.y + 1, b.w - 4, b.h - 2);
         ctx.restore();
 
-        // Centered gap hint label
+        // Centered gap hint label with dark pill backdrop for contrast against bright sky
         ctx.save();
-        ctx.font = '800 12px ui-monospace, Consolas, monospace';
+        const labelText = b.state === BRIDGE_STATES.COOLDOWN ? 'RECHARGING' : `[${b.keyHint}] BRIDGE`;
+        ctx.font = '800 11px ui-monospace, Consolas, monospace';
+        const textW = ctx.measureText(labelText).width + 14;
+        ctx.fillStyle = 'rgba(10, 20, 38, 0.68)';
+        ctx.beginPath();
+        ctx.roundRect(bridgeCenterX - textW / 2, bridgeCenterY - 10, textW, 20, 5);
+        ctx.fill();
         ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
         ctx.fillStyle =
-          b.state === BRIDGE_STATES.COOLDOWN ? 'rgba(255, 140, 158, 0.65)' : 'rgba(130, 240, 232, 0.5)';
-        ctx.fillText(
-          b.state === BRIDGE_STATES.COOLDOWN ? 'RECHARGING' : `[${b.keyHint}] BRIDGE`,
-          bridgeCenterX,
-          bridgeCenterY + 4
-        );
+          b.state === BRIDGE_STATES.COOLDOWN ? 'rgba(255, 165, 178, 0.92)' : 'rgba(180, 255, 248, 0.92)';
+        ctx.fillText(labelText, bridgeCenterX, bridgeCenterY);
         ctx.restore();
 
         if (b.state === BRIDGE_STATES.COOLDOWN) {
-          // Recharge bar
           const ratio = b.getRemainingRatio();
-          ctx.fillStyle = 'rgba(255, 85, 107, 0.25)';
-          ctx.fillRect(b.x + 12, b.y + b.h + 6, b.w - 24, 4);
+          ctx.fillStyle = 'rgba(255, 85, 107, 0.32)';
+          ctx.fillRect(b.x + 12, b.y + b.h + 6, b.w - 24, 5);
           ctx.fillStyle = COLORS.bridgeCooldown;
-          ctx.fillRect(b.x + 12, b.y + b.h + 6, (b.w - 24) * ratio, 4);
+          ctx.fillRect(b.x + 12, b.y + b.h + 6, (b.w - 24) * ratio, 5);
         }
         continue;
       }
 
-      // Active / Deploying / Warning / Collapsing deck
+      // Active / Deploying / Warning / Collapsing hard-light bridge deck
       const progress = b.getDeployProgress();
       const spanW = b.w * progress;
       const drawX = b.deployDir === 1 ? b.x : b.x + (b.w - spanW);
@@ -428,33 +829,30 @@ export function createRenderer(canvas) {
         const flash = Math.sin(ambientTime * 30) > 0;
         mainColor = flash ? COLORS.bridgeWarning : COLORS.bridgeDanger;
         darkColor = flash ? '#9e6210' : '#8e1b2d';
-        flickerAlpha = flash ? 1 : 0.72;
+        flickerAlpha = flash ? 1 : 0.74;
       } else if (b.state === BRIDGE_STATES.COLLAPSING) {
         mainColor = COLORS.bridgeDanger;
         darkColor = '#661423';
         flickerAlpha = Math.max(0, progress);
-        dropOffset = (1 - progress) * 26;
+        dropOffset = (1 - progress) * 28;
       }
 
       ctx.save();
       ctx.globalAlpha = flickerAlpha;
-
-      // Soft underglow
       ctx.shadowColor = mainColor;
       ctx.shadowBlur = b.state === BRIDGE_STATES.WARNING ? 18 : 14;
 
-      // Bridge slab
       const grad = ctx.createLinearGradient(0, b.y + dropOffset, 0, b.y + b.h + dropOffset);
-      grad.addColorStop(0, '#eafffd');
-      grad.addColorStop(0.26, mainColor);
+      grad.addColorStop(0, '#f2fffe');
+      grad.addColorStop(0.28, mainColor);
       grad.addColorStop(1, darkColor);
       ctx.fillStyle = grad;
       ctx.fillRect(drawX, b.y + dropOffset, spanW, b.h);
 
       ctx.shadowBlur = 0;
 
-      // Scrolling chevron segments along deck
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+      // Scrolling directional chevrons
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
       const step = 28;
       const scroll = ((ambientTime * 55 * b.deployDir) % step + step) % step;
       for (let cx = drawX + scroll; cx < drawX + spanW - 10; cx += step) {
@@ -469,7 +867,7 @@ export function createRenderer(canvas) {
         const barW = b.w - 16;
         const barX = b.x + 8;
         const barY = b.y + b.h + 6;
-        ctx.fillStyle = 'rgba(8, 16, 32, 0.75)';
+        ctx.fillStyle = 'rgba(8, 16, 32, 0.78)';
         ctx.fillRect(barX, barY, barW, 5);
         ctx.fillStyle =
           b.state === BRIDGE_STATES.WARNING
@@ -490,18 +888,16 @@ export function createRenderer(canvas) {
       ctx.save();
       ctx.translate(c.x, c.y);
 
-      // Soft halo
       ctx.fillStyle = c.bonus
-        ? `rgba(61, 245, 230, ${0.18 + pulse * 0.14})`
-        : `rgba(255, 216, 79, ${0.18 + pulse * 0.12})`;
+        ? `rgba(61, 245, 230, ${0.22 + pulse * 0.14})`
+        : `rgba(255, 216, 79, ${0.22 + pulse * 0.14})`;
       ctx.beginPath();
-      ctx.arc(0, 0, c.radius + 7, 0, Math.PI * 2);
+      ctx.arc(0, 0, c.radius + 8, 0, Math.PI * 2);
       ctx.fill();
 
-      // Diamond / orb core
       ctx.fillStyle = c.bonus ? COLORS.coinBonus : COLORS.coin;
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.8;
       if (c.bonus) {
         ctx.beginPath();
         ctx.moveTo(0, -c.radius);
@@ -524,9 +920,8 @@ export function createRenderer(canvas) {
 
   function drawHazards(level) {
     for (const h of level.hazards) {
-      // Draw patrol rail so timing is unmistakable
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 92, 118, 0.28)';
+      ctx.strokeStyle = 'rgba(255, 92, 118, 0.34)';
       ctx.lineWidth = 3;
       ctx.setLineDash([7, 7]);
       ctx.beginPath();
@@ -540,8 +935,7 @@ export function createRenderer(canvas) {
       ctx.stroke();
       ctx.restore();
 
-      // Rail endpoint caps
-      ctx.fillStyle = 'rgba(255, 92, 118, 0.5)';
+      ctx.fillStyle = 'rgba(255, 92, 118, 0.65)';
       if (h.axis === 'x') {
         ctx.fillRect(h.minX - 3, h.y - 6, 6, 12);
         ctx.fillRect(h.maxX - 3, h.y - 6, 6, 12);
@@ -550,18 +944,15 @@ export function createRenderer(canvas) {
         ctx.fillRect(h.x - 6, h.maxY - 3, 12, 6);
       }
 
-      // Drone body
       const pulse = 0.5 + 0.5 * Math.sin(h.pulsePhase);
       ctx.save();
       ctx.translate(h.x, h.y);
 
-      // Danger aura
-      ctx.fillStyle = `rgba(255, 71, 101, ${0.24 + pulse * 0.16})`;
+      ctx.fillStyle = `rgba(255, 71, 101, ${0.26 + pulse * 0.16})`;
       ctx.beginPath();
-      ctx.arc(0, 0, h.radius + 9, 0, Math.PI * 2);
+      ctx.arc(0, 0, h.radius + 10, 0, Math.PI * 2);
       ctx.fill();
 
-      // Spinning outer spikes
       ctx.rotate(ambientTime * 3.8);
       ctx.fillStyle = '#2d1729';
       ctx.strokeStyle = COLORS.hazard;
@@ -577,7 +968,6 @@ export function createRenderer(canvas) {
         ctx.stroke();
       }
 
-      // Core orb
       ctx.beginPath();
       ctx.arc(0, 0, h.radius - 1, 0, Math.PI * 2);
       ctx.fill();
@@ -592,10 +982,9 @@ export function createRenderer(canvas) {
   }
 
   function drawPlayer(player) {
-    // Motion ribbon afterimage
     for (const t of player.trail) {
-      const a = (t.life / t.maxLife) * 0.22;
-      ctx.fillStyle = `rgba(255, 130, 88, ${a})`;
+      const a = (t.life / t.maxLife) * 0.24;
+      ctx.fillStyle = `rgba(255, 118, 72, ${a})`;
       ctx.beginPath();
       ctx.roundRect(t.x - 10, t.y - 16, 20, 32, 6);
       ctx.fill();
@@ -608,7 +997,6 @@ export function createRenderer(canvas) {
     ctx.translate(footX, footY);
     ctx.scale(player.facing * player.squashX, player.squashY);
 
-    // Slight forward lean while running
     const lean = player.animState === 'run' ? 0.14 : player.animState === 'jump' ? 0.06 : 0;
     ctx.rotate(lean);
 
@@ -620,9 +1008,8 @@ export function createRenderer(canvas) {
         ? Math.sin(ambientTime * 4) * -1.4
         : 0;
 
-    // Grounded contact shadow
     if (player.grounded) {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
       ctx.beginPath();
       ctx.ellipse(0, 0, 14, 4, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -640,15 +1027,10 @@ export function createRenderer(canvas) {
 
     // Animated legs
     let legSwing = 0;
-    if (player.animState === 'run') {
-      legSwing = Math.sin(t) * 9;
-    } else if (player.animState === 'jump') {
-      legSwing = 6;
-    } else if (player.animState === 'fall') {
-      legSwing = -5;
-    }
+    if (player.animState === 'run') legSwing = Math.sin(t) * 9;
+    else if (player.animState === 'jump') legSwing = 6;
+    else if (player.animState === 'fall') legSwing = -5;
 
-    // Back leg
     ctx.strokeStyle = COLORS.playerSuitDark;
     ctx.lineWidth = 6;
     ctx.beginPath();
@@ -656,7 +1038,6 @@ export function createRenderer(canvas) {
     ctx.lineTo(-2 - legSwing, -3);
     ctx.stroke();
 
-    // Front leg
     ctx.strokeStyle = COLORS.playerSuit;
     ctx.lineWidth = 6;
     ctx.beginPath();
@@ -671,7 +1052,7 @@ export function createRenderer(canvas) {
     ctx.fill();
 
     // Racing stripe
-    ctx.fillStyle = '#fff3e8';
+    ctx.fillStyle = '#fff5ea';
     ctx.fillRect(1, -28 + bob, 4, 15);
 
     // Front arm
@@ -682,11 +1063,14 @@ export function createRenderer(canvas) {
     ctx.lineTo(2 - legSwing * 0.7, -16 + bob);
     ctx.stroke();
 
-    // Aero helmet
+    // Aero helmet with outline for contrast against bright skies
     ctx.fillStyle = COLORS.playerHelmet;
+    ctx.strokeStyle = 'rgba(14, 28, 52, 0.55)';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.roundRect(-10, -43 + bob, 21, 16, 7);
     ctx.fill();
+    ctx.stroke();
 
     // Glowing cyan visor
     ctx.fillStyle = COLORS.playerVisor;
@@ -694,7 +1078,7 @@ export function createRenderer(canvas) {
     ctx.roundRect(1, -39 + bob, 9, 7, 3);
     ctx.fill();
 
-    // Helmet accent stripe
+    // Helmet racing stripe
     ctx.fillStyle = COLORS.playerSuit;
     ctx.fillRect(-8, -43 + bob, 10, 3);
 
@@ -735,7 +1119,7 @@ export function createRenderer(canvas) {
       ctx.translate(sx, sy);
     }
 
-    drawBackground(level.index);
+    drawSkyAndScenery(level.index);
     drawPlatforms(level);
     drawFinishGate(level.finishGate);
     drawBridges(level, player);
