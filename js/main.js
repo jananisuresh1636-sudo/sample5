@@ -4,9 +4,12 @@ import { createInputController } from './engine/input.js';
 import { createAudioEngine } from './engine/audio.js';
 import {
   aabbOverlap,
+  checkGapFall,
+  getPlayerHurtbox,
   rectCircleOverlap,
   rectContainsPoint,
   resolveWorldCollisions,
+  WATER_HAZARD_Y,
 } from './engine/collision.js';
 import { createPlayer } from './entities/player.js';
 import { BRIDGE_STATES } from './entities/bridge.js';
@@ -322,8 +325,13 @@ function update(dt) {
           gravity: 540,
         });
       }
-      if (prevStandingBridgeId === b.id) {
-        player.grounded = false;
+      const overBridge =
+        player.x + player.w > b.x &&
+        player.x < b.x + b.w &&
+        player.y + player.h <= b.y + 18 &&
+        player.y + player.h >= b.y - 64;
+      if (prevStandingBridgeId === b.id || overBridge) {
+        if (prevStandingBridgeId === b.id) player.grounded = false;
         player.lastBridgeDropTimer = PLAYER_CONFIG.BRIDGE_DROP_GRACE;
       }
     }
@@ -442,19 +450,36 @@ function update(dt) {
     }
   }
 
-  // Patrol hazards update & hit check
+  // Patrol hazards update & forgiving hurtbox hit check
+  const hurtbox = getPlayerHurtbox(player);
   for (const h of level.hazards) {
     h.update(dt);
-    if (rectCircleOverlap(player, h.x, h.y, h.radius - 2)) {
+    if (rectCircleOverlap(hurtbox, h.x, h.y, h.radius * 0.78)) {
       triggerLose('HIT SECURITY DRONE!');
       input.clearFrameActions();
       return;
     }
   }
 
-  // Abyss / gap fall check
-  if (player.y > level.killY) {
-    const reason = player.lastBridgeDropTimer > 0 ? 'BRIDGE COLLAPSED!' : 'MISSED THE GAP!';
+  // Uncovered gap / river canyon splash check
+  const gapFall = checkGapFall(player, level);
+  if (gapFall.fell) {
+    renderer.spawnParticles(player.x + player.w / 2, Math.min(WATER_HAZARD_Y, player.y + player.h), 24, {
+      color: level.index === 1 ? '#ff9e66' : '#80e8ff',
+      speedMin: 60,
+      speedMax: 220,
+      sizeMin: 2.5,
+      sizeMax: 5.5,
+      lifeMax: 0.6,
+      gravity: 420,
+      spread: Math.PI * 0.85,
+      angleOffset: -Math.PI / 2,
+    });
+    const reason =
+      player.lastBridgeDropTimer > 0 ||
+      (gapFall.gapBridge && gapFall.gapBridge.state === BRIDGE_STATES.COLLAPSING)
+        ? 'BRIDGE COLLAPSED!'
+        : 'MISSED THE GAP!';
     triggerLose(reason);
     input.clearFrameActions();
     return;
